@@ -1,15 +1,2520 @@
+plugins {
+    id("com.android.application") version "8.5.2" apply false
+    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+}
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "SensiPro"
+include(":app")
 name: Build APK
-on: \[push\]
+
+on:
+  push:
+  workflow_dispatch:
+
 jobs:
-build:
-runs-on: ubuntu-latest
-steps:
-    - name: Checkout
-  - uses: actions/checkout@v3
-- name: Set up Java
-- uses: actions/setup-java@v3
-with:
-     java-version: '17'
-        distribution: 'temurin'
-- name: Build APK
- - ​run: ./gradlew assembleDebug
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      # Generates gradlew + gradle-wrapper.jar (binary, not stored in this archive).
+      # Commit the generated gradlew, gradlew.bat and gradle/wrapper/gradle-wrapper.jar afterwards.
+      - name: Generate Gradle wrapper
+        run: gradle wrapper --gradle-version 8.7 --no-daemon
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      # Optional: add repository secrets SENSIPRO_KEYSTORE_B64 (base64 of your .jks),
+      # SENSIPRO_KEYSTORE_PASSWORD, SENSIPRO_KEY_ALIAS, SENSIPRO_KEY_PASSWORD for a signed release.
+      - name: Restore release keystore (if secrets exist)
+        env:
+          KS_B64: ${{ secrets.SENSIPRO_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SENSIPRO_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK
+        env:
+          SENSIPRO_KEYSTORE_PASSWORD: ${{ secrets.SENSIPRO_KEYSTORE_PASSWORD }}
+          SENSIPRO_KEY_ALIAS: ${{ secrets.SENSIPRO_KEY_ALIAS }}
+          SENSIPRO_KEY_PASSWORD: ${{ secrets.SENSIPRO_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SensiPro-test-reports
+          path: app/build/reports/tests/
+        if: always()
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SensiPro-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SensiPro-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.sensipro.app"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "com.sensipro.app"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 2
+        versionName = "2.0.0"
+    }
+
+    // Release signing comes ONLY from environment variables (never committed to the repo).
+    // Without them the release APK is left unsigned on purpose; it is not signed with the debug key.
+    val ksPath = System.getenv("SENSIPRO_KEYSTORE_PATH")
+    val hasReleaseKey = !ksPath.isNullOrBlank() && file(ksPath).exists()
+    if (hasReleaseKey) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(ksPath!!)
+                storePassword = System.getenv("SENSIPRO_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SENSIPRO_KEY_ALIAS")
+                keyPassword = System.getenv("SENSIPRO_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            if (hasReleaseKey) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+kotlin.code.style=official
+android.nonTransitiveRClass=true
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\://services.gradle.org/distributions/gradle-8.7-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+*.iml
+.gradle/
+local.properties
+.idea/
+build/
+app/build/
+*.apk
+*.jks
+*.keystore
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:allowBackup="true"
+        android:label="SensiPro"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+        </activity>
+
+    </application>
+
+</manifest>
+package com.sensipro.app
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+
+    private lateinit var ui: Ui
+    private lateinit var store: ProfileStore
+    private lateinit var statusView: TextView
+    private lateinit var infoHost: LinearLayout
+    private lateinit var sensiHost: LinearLayout
+    private lateinit var calibHost: LinearLayout
+    private lateinit var scanBtn: Button
+    private lateinit var refreshBtn: Button
+    private lateinit var probe: FrameProbeView
+    private lateinit var touchProbe: TouchProbeView
+    private lateinit var touchResult: TextView
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private val config = ModelConfig()
+
+    // Scan results are kept here so changing play style never triggers a rescan.
+    private var hardware: HardwareInfo? = null
+    private var live: LiveInfo? = null
+    private var bench: BenchResult? = null
+    private var benchNote: String? = null
+    private var frame: FrameStats? = null
+    private var touchHz: Int? = null
+    private var report: ReadinessReport? = null
+    private var busy = false
+
+    private lateinit var style: PlayStyle
+    private lateinit var game: GameProfile
+    private val customDraft = mutableMapOf<Scope, Int>()
+    private var nameInput: EditText? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ui = Ui(this)
+        store = ProfileStore(this)
+        style = store.style()
+        game = store.game()
+
+        probe = FrameProbeView(this).apply { visibility = View.GONE }
+        touchProbe = TouchProbeView(this)
+        touchResult = ui.text("এখনও টেস্ট করা হয়নি", 12f, ui.sub)
+        touchProbe.onEstimate = { hz, n ->
+            if (hz != null) touchHz = hz
+            touchResult.text = if (hz != null) "আনুমানিক ~$hz Hz ($n নমুনা, ১ ms রেজোলিউশন)"
+            else "নমুনা কম ($n) — আরও কয়েকবার লম্বা করে ঘষো"
+        }
+
+        val scroll = ScrollView(this).apply { setBackgroundColor(ui.bg) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ui.dp(16), ui.dp(36), ui.dp(16), ui.dp(32))
+        }
+        scroll.addView(root)
+        setContentView(scroll)
+
+        root.addView(ui.text("SensiPro", 28f, ui.textColor, true))
+        root.addView(
+            ui.text(
+                "ফোনের আসল হার্ডওয়্যার ও অবস্থা পড়ে Free Fire / Free Fire MAX-এর জন্য শুরুর সেন্সি প্রস্তাব করে। " +
+                    "কোনো পারমিশন, রুট বা গেম ফাইলে হাত দেওয়া লাগে না।", 13f, ui.sub
+            )
+        )
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        scanBtn = ui.button("বিস্তারিত স্ক্যান", true) { scan(full = true) }
+        refreshBtn = ui.button("রিফ্রেশ (লাইভ)") { scan(full = false) }
+        actions.addView(scanBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(refreshBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(actions, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(12) })
+
+        statusView = ui.text("", 12f, ui.accent)
+        root.addView(statusView)
+
+        infoHost = vertical(root)
+        sensiHost = vertical(root)
+        calibHost = vertical(root)
+        val guideHost = vertical(root)
+
+        renderGuide(guideHost)
+        root.addView(ui.button("ফলাফল শেয়ার করো") { share() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(16) })
+
+        renderSensi()
+        renderCalib()
+        scan(full = false)
+    }
+
+    /** Returning from Settings (e.g. after the user changed Display size/DPI): re-read live values only. */
+    override fun onResume() {
+        super.onResume()
+        if (hardware != null && !busy) scan(false)
+    }
+
+    override fun onDestroy() {
+        executor.shutdownNow()
+        super.onDestroy()
+    }
+
+    private fun vertical(parent: LinearLayout): LinearLayout {
+        val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        parent.addView(l, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return l
+    }
+
+    // ------------------------------------------------------------------ scanning
+
+    private fun setBusy(msg: String?) {
+        busy = msg != null
+        scanBtn.isEnabled = !busy
+        refreshBtn.isEnabled = !busy
+        statusView.text = msg ?: ""
+    }
+
+    /** full = hardware rescan + CPU benchmark + frame test (user-started, bounded). Otherwise live values only. */
+    private fun scan(full: Boolean) {
+        if (busy) return
+        setBusy(if (full) "বিস্তারিত স্ক্যান চলছে… (বেঞ্চমার্ক ১-২ সেকেন্ড)" else "লাইভ ডেটা পড়া হচ্ছে…")
+        executor.execute {
+            val ctx = applicationContext
+            val hw = try { DeviceScanner.scanHardware(ctx, force = full) } catch (e: Exception) { null }
+            val lv = try { DeviceScanner.scanLive(ctx) } catch (e: Exception) { null }
+            var b: BenchResult? = null
+            var note: String? = null
+            if (full && lv != null) {
+                if (lv.thermal.status >= 3) {
+                    note = "ফোন অনেক গরম — নিরাপত্তার জন্য বেঞ্চমার্ক স্কিপ করা হয়েছে"
+                } else {
+                    b = try { CpuBenchmark.run(Runtime.getRuntime().availableProcessors()) } catch (e: Exception) { null }
+                    if (b == null) note = "বেঞ্চমার্ক শেষ করা যায়নি (ফোন খুব ধীর বা ত্রুটি)"
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (hw != null) hardware = hw
+                if (lv != null) live = lv
+                if (full) { bench = b; benchNote = note; frame = null }
+                if (hw == null || lv == null) {
+                    Toast.makeText(this, "কিছু তথ্য স্ক্যান করা যায়নি; আগের তথ্য দেখানো হচ্ছে", Toast.LENGTH_SHORT).show()
+                }
+                renderInfo()
+                renderSensi()
+                renderCalib()
+                if (full && lv != null) runFrameTest() else setBusy(null)
+            }
+        }
+    }
+
+    private fun runFrameTest() {
+        setBusy("ফ্রেম স্থিরতা টেস্ট চলছে (৩ সেকেন্ড)…")
+        probe.visibility = View.VISIBLE
+        probe.start(3000) { stamps ->
+            probe.visibility = View.GONE
+            frame = FrameAnalyzer.analyze(stamps, live?.display?.refreshHz ?: 60f)
+            renderInfo()
+            renderSensi()
+            renderCalib()
+            setBusy(null)
+        }
+    }
+
+    private fun computeReport(): ReadinessReport? {
+        val hw = hardware ?: return null
+        val lv = live ?: return null
+        return Scoring.evaluate(
+            ScoreInputs(
+                benchmarkCpuScore = bench?.score,
+                chipsetTierScore = hw.cpu.chipset.tierScore,
+                gpuEstimateScore = hw.gpu.estimate?.score,
+                totalRamMb = lv.ram.totalMb, availRamMb = lv.ram.availMb, lowMemory = lv.ram.lowMemory,
+                refreshHz = lv.display.refreshHz, widthPx = lv.display.widthPx, heightPx = lv.display.heightPx,
+                thermalStatus = lv.thermal.status, batteryTempC = lv.battery.tempC.value,
+                powerSave = lv.power.powerSave.value, jankPercent = frame?.jankPercent
+            )
+        )
+    }
+
+    private fun recommendation(): Recommendation {
+        val d = live?.display
+        val inputs = SensiInputs(
+            dpi = d?.densityDpi, inches = d?.inches?.value, refreshHz = d?.refreshHz,
+            jankPercent = frame?.jankPercent, thermalStatus = live?.thermal?.status ?: -1
+        )
+        val custom = store.selectedProfile()?.let { store.profiles()[it] }
+        return SensiEngine.recommend(inputs, style, game.limits, custom, store.offsets(style), config)
+    }
+
+    // ------------------------------------------------------------------ info sections
+
+    private fun detach(v: View) {
+        (v.parent as? ViewGroup)?.removeView(v)
+    }
+
+    private fun ramSeverity(pct: Int) = if (pct >= 85) Severity.CRITICAL else if (pct >= 70) Severity.WARNING else Severity.GOOD
+
+    private fun thermalSeverity(s: Int) = when {
+        s < 0 -> Severity.UNKNOWN
+        s <= 1 -> Severity.GOOD
+        s == 2 -> Severity.WARNING
+        else -> Severity.CRITICAL
+    }
+    private fun renderInfo() {
+        infoHost.removeAllViews()
+        detach(probe); detach(touchProbe); detach(touchResult)
+        val hw = hardware
+        val lv = live
+        report = computeReport()
+        if (hw == null || lv == null) {
+            ui.line(ui.card("স্ক্যান", infoHost), "ডিভাইস স্ক্যান করা যায়নি। 'রিফ্রেশ' চেপে আবার চেষ্টা করো।", ui.severityColor(Severity.CRITICAL))
+            return
+        }
+
+        // 1. Device overview
+        var c = ui.card("১. Device Overview", infoHost)
+        ui.row(c, "ফোন", "${hw.manufacturer} ${hw.model}", Status.AVAILABLE)
+        ui.row(c, "Android", "${hw.androidVersion} (API ${hw.sdkInt})", Status.AVAILABLE)
+        ui.reading(c, "Security patch", hw.securityPatch)
+        ui.reading(c, "ফ্রি স্টোরেজ", lv.freeStorageGb) { fmt("%.1f GB", it) }
+        for (g in lv.games) {
+            ui.row(
+                c, g.profile.label,
+                if (g.installed) "ইনস্টল আছে ${g.version ?: ""}".trim() else "ইনস্টল পাওয়া যায়নি",
+                Status.AVAILABLE, if (g.installed) Severity.GOOD else Severity.UNKNOWN
+            )
+        }
+        ui.note(c, "গেম শনাক্ত হয় শুধু প্যাকেজ নাম দিয়ে (Android package visibility)। গেমের ভেতরের কিছু পড়া হয় না।")
+
+        // 2. Processor & GPU
+        c = ui.card("২. Processor & GPU", infoHost)
+        val cs = hw.cpu.chipset
+        val csName = cs.marketingName ?: cs.rawCode
+        if (csName != null) {
+            ui.row(
+                c, "Chipset", csName,
+                if (cs.nameFromTable) Status.ESTIMATED else Status.AVAILABLE, null,
+                if (cs.nameFromTable) "SoC কোড থেকে নাম মেলানো হয়েছে (আনুমানিক)" else null
+            )
+        } else ui.row(c, "Chipset", "Not available", Status.NOT_AVAILABLE, Severity.UNKNOWN)
+        ui.row(c, "পরিবার", cs.family.label, if (cs.family == ChipsetFamily.UNKNOWN) Status.NOT_AVAILABLE else Status.AVAILABLE)
+        ui.reading(c, "SoC প্রস্তুতকারক", hw.cpu.socManufacturer)
+        ui.reading(c, "SoC মডেল (Build.SOC_MODEL)", hw.cpu.socModel)
+        ui.reading(c, "Hardware নাম", hw.cpu.hardwareName)
+        ui.row(c, "ABI", "${hw.cpu.primaryAbi} (${if (hw.cpu.is64Bit) "64-bit" else "32-bit"})", Status.AVAILABLE)
+        ui.reading(c, "মোট কোর", hw.cpu.totalCores)
+        ui.row(c, "চালু কোর (availableProcessors)", hw.cpu.availableCores.toString(), Status.AVAILABLE)
+        ui.reading(c, "কোর ক্লাস্টার", hw.cpu.clusters) { list -> list.joinToString("\n") { "${it.count}× ${it.name}" } }
+        ui.reading(c, "CPU মিন ফ্রিকোয়েন্সি", hw.cpu.minFreqMhz) { "$it MHz" }
+        ui.reading(c, "CPU ম্যাক্স ফ্রিকোয়েন্সি", hw.cpu.maxFreqMhz) { "$it MHz" }
+        ui.note(c, "কোর সংখ্যা একা পারফরম্যান্স বোঝায় না — তাই চিপসেট ও (সম্ভব হলে) বেঞ্চমার্ক আলাদা দেখানো হয়।")
+
+        val g = hw.gpu
+        ui.reading(c, "GPU vendor", g.vendor)
+        ui.reading(c, "GPU renderer", g.renderer)
+        ui.reading(c, "OpenGL ES (চলমান)", g.glVersion)
+        ui.reading(c, "OpenGL ES (ঘোষিত)", g.glEsDeclared)
+        ui.reading(c, "Vulkan", g.vulkan)
+        ui.reading(c, "সর্বোচ্চ টেক্সচার", g.maxTextureSize) { "${it}px" }
+        ui.reading(c, "GL extensions", g.extensionCount)
+        if (g.capabilities.isNotEmpty()) ui.row(c, "ক্যাপাবিলিটি", g.capabilities.joinToString("\n"), Status.AVAILABLE)
+        val ge = g.estimate
+        if (ge != null) ui.row(c, "GPU ক্লাস (নাম দেখে)", if (ge.score != null) "${ge.family} ~${ge.score}/100" else ge.family, Status.ESTIMATED, null, ge.note)
+        ui.note(c, "GPU মডেল জানা আর গেম চলার সময় GPU কেমন চলছে — দুটো আলাদা। দ্বিতীয়টি Android অ্যাপকে মাপতে দেয় না।")
+
+        // 3. RAM
+        val r = lv.ram
+        c = ui.card("৩. RAM Analysis", infoHost)
+        ui.row(c, "মোট RAM", "${r.totalMb} MB", Status.AVAILABLE)
+        ui.row(c, "ফাঁকা RAM", "${r.availMb} MB", Status.MEASURED)
+        ui.row(c, "ব্যবহৃত RAM", "${r.usedMb} MB (${r.usedPercent}%)", Status.MEASURED, ramSeverity(r.usedPercent), "মোট − ফাঁকা; ফাঁকার মধ্যে ছাড়ানো যায় এমন ক্যাশও ধরা")
+        ui.row(c, "Low-memory", if (r.lowMemory) "হ্যাঁ" else "না", Status.AVAILABLE, if (r.lowMemory) Severity.CRITICAL else Severity.GOOD)
+        ui.reading(c, "Memory pressure", r.pressure, r.pressure.value?.let {
+            when (it) { PressureLevel.NORMAL -> Severity.GOOD; PressureLevel.ELEVATED -> Severity.WARNING; else -> Severity.CRITICAL }
+        }) { it.label }
+        ui.row(c, "Low-RAM ডিভাইস (Go)", if (r.isLowRamDevice) "হ্যাঁ" else "না", Status.AVAILABLE)
+
+        // 4. DPI & display
+        val d = lv.display
+        c = ui.card("৪. DPI & Display", infoHost)
+        ui.row(c, "বর্তমান DPI (logical)", d.densityDpi.toString(), Status.AVAILABLE)
+        ui.reading(c, "সিস্টেম ডিফল্ট DPI", d.factoryDensity)
+        ui.reading(
+            c, "DPI ওভাররাইড", d.densityOverride,
+            when (d.densityState) {
+                DensityState.DIFFERS_FROM_DEFAULT -> Severity.WARNING
+                DensityState.MATCHES_DEFAULT -> Severity.GOOD
+                DensityState.UNKNOWN -> Severity.UNKNOWN
+            }
+        )
+        ui.note(c, "Developer Options চালু থাকা মানে DPI বদলানো — এমন নয়, তাই সেটা দেখে কিছু বলা হয় না।")
+        renderDpiCompare(infoHost, d)
+        ui.row(c, "ফিজিক্যাল DPI (x/y)", fmt("%.0f / %.0f", d.xdpi, d.ydpi), if (d.xdpi > 50f) Status.AVAILABLE else Status.NOT_AVAILABLE)
+        ui.row(c, "রেজোলিউশন", "${d.widthPx} x ${d.heightPx}", Status.AVAILABLE)
+        ui.reading(c, "স্ক্রিন সাইজ", d.inches) { fmt("%.1f inch", it) }
+        ui.row(c, "রিফ্রেশ রেট (এখন)", fmt("%.0f Hz", d.refreshHz), Status.MEASURED)
+        d.currentMode?.let { ui.row(c, "বর্তমান মোড", it, Status.AVAILABLE) }
+        if (d.supportedModes.isNotEmpty()) ui.row(c, "সাপোর্টেড মোড", d.supportedModes.joinToString("\n"), Status.AVAILABLE)
+        ui.reading(c, "রেজোলিউশন স্কেলিং", d.resolutionScale)
+        ui.row(c, "Smallest width / Font scale", "${d.smallestWidthDp}dp / ${fmt("%.2f", d.fontScale)}", Status.AVAILABLE)
+
+        // 5. Touch
+        val t = hw.touch
+        c = ui.card("৫. Touchscreen Information", infoHost)
+        ui.row(c, "টাচস্ক্রিন", if (t.hasTouchscreen) "আছে" else "ঘোষিত নেই", Status.AVAILABLE)
+        ui.reading(c, "মাল্টিটাচ", t.multitouch)
+        for (dev in t.devices) {
+            val detail = buildString {
+                append(dev.name)
+                if (dev.xMax != null && dev.yMax != null) append("\nটাচ রেঞ্জ ${fmt("%.0f", dev.xMax)} x ${fmt("%.0f", dev.yMax)}")
+                append("\nPressure: ${if (dev.hasPressure) "হ্যাঁ" else "না"}, Size: ${if (dev.hasSize) "হ্যাঁ" else "না"}")
+            }
+            ui.row(c, "ইনপুট ডিভাইস", detail, Status.AVAILABLE)
+        }
+        val hz = touchHz
+        if (hz != null) ui.row(c, "টাচ স্যাম্পলিং রেট", "~$hz Hz", Status.ESTIMATED, null, "টেস্ট প্যাড থেকে আনুমানিক")
+        else ui.reading(c, "টাচ স্যাম্পলিং রেট", t.samplingRateHz)
+        ui.note(c, "টাচ রেট টেস্ট প্যাড (ঐচ্ছিক):")
+        c.addView(touchProbe, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(110)).apply { topMargin = ui.dp(6) })
+        touchProbe.setBackgroundColor(Color.parseColor("#222E3A"))
+        c.addView(touchResult)
+
+        // 6. Live performance
+        c = ui.card("৬. Live Performance", infoHost)
+        ui.reading(c, "CPU বর্তমান ফ্রিকোয়েন্সি", lv.cpuCurFreqMhz) { "$it MHz" }
+        ui.reading(c, "CPU লোড", lv.cpuLoadPercent) { "$it%" }
+        val b = bench
+        if (b != null) {
+            ui.row(c, "CPU বেঞ্চমার্ক (১ থ্রেড)", fmt("%.0f Miter/s", b.singleMops), Status.MEASURED)
+            ui.row(c, "CPU বেঞ্চমার্ক (${b.threads} থ্রেড)", fmt("%.0f Miter/s", b.multiMops), Status.MEASURED)
+            ui.row(c, "বেঞ্চমার্ক স্কোর", "${b.score}/100", Status.MEASURED, Scoring.severityOf(b.score), "প্রোভিশনাল স্কেল • মোট ${b.durationMs} ms")
+        } else ui.row(c, "CPU বেঞ্চমার্ক", "চালানো হয়নি", Status.NOT_AVAILABLE, Severity.UNKNOWN, benchNote ?: "'বিস্তারিত স্ক্যান' চাপলে একবার চলবে")
+        val f = frame
+        if (f != null) {
+            ui.row(c, "ফ্রেম রেট (এই অ্যাপের টেস্ট)", fmt("%.0f fps", f.avgFps), Status.MEASURED)
+            ui.row(c, "ফ্রেম স্থিরতা", fmt("%.0f%% ধীর ফ্রেম", f.jankPercent), Status.MEASURED,
+                if (f.jankPercent >= 20) Severity.CRITICAL else if (f.jankPercent >= 10) Severity.WARNING else Severity.GOOD,
+                "99% ফ্রেম ≤ ${fmt("%.1f", f.p99FrameMs)} ms")
+            ui.note(c, "এটা SensiPro-র নিজের অ্যানিমেশনের রেন্ডারিং; Free Fire-এর আসল FPS নয়।")
+        } else ui.row(c, "ফ্রেম স্থিরতা", "টেস্ট চালানো হয়নি", Status.NOT_AVAILABLE, Severity.UNKNOWN)
+        c.addView(probe, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(48)).apply { topMargin = ui.dp(6) })
+
+        // 7. Battery & thermal
+        val bt = lv.battery
+        c = ui.card("৭. Battery & Thermal", infoHost)
+        ui.reading(c, "চার্জ", bt.percent) { "$it%" }
+        ui.reading(c, "ব্যাটারি তাপমাত্রা", bt.tempC,
+            bt.tempC.value?.let { if (it >= 45f) Severity.CRITICAL else if (it >= 40f) Severity.WARNING else Severity.GOOD }) { fmt("%.1f °C", it) }
+        ui.row(c, "হেলথ", bt.health, if (bt.health == "Unknown") Status.NOT_AVAILABLE else Status.AVAILABLE)
+        bt.charging?.let { ui.row(c, "চার্জিং", if (it) "হ্যাঁ" else "না", Status.AVAILABLE) }
+        ui.reading(c, "চার্জ সাইকেল", bt.cycles)
+        val th = lv.thermal
+        ui.row(c, "থার্মাল স্ট্যাটাস", th.label, if (th.status >= 0) Status.MEASURED else Status.NOT_SUPPORTED, thermalSeverity(th.status),
+            if (th.status < 0) "Android 10+ দরকার" else if (th.status >= 3) "থ্রটলিং চলছে" else null)
+        ui.reading(c, "থার্মাল হেডরুম", th.headroom) { fmt("%.2f", it) }
+        ui.reading(c, "ব্যাটারি সেভার", lv.power.powerSave, lv.power.powerSave.value?.let { if (it) Severity.WARNING else Severity.GOOD }) { if (it) "চালু" else "বন্ধ" }
+        ui.reading(c, "Sustained performance mode", lv.power.sustainedPerf) { if (it) "সাপোর্টেড" else "না" }
+
+        // 8. Gaming readiness
+        val rep = report
+        c = ui.card("৮. Gaming Readiness", infoHost)
+        if (rep != null) {
+            listOf(rep.cpu, rep.gpu, rep.ram, rep.display, rep.thermal, rep.overall).forEach { ui.scoreBar(c, it) }
+            ui.note(c, "পরামর্শ:")
+            rep.advice.forEach { ui.line(c, "• ${it.text}", ui.severityColor(it.severity)) }
+        }
+    }
+
+    // ------------------------------------------------------------------ sensitivity
+
+    private fun choice(parent: ViewGroup, labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+        val group = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val ids = labels.map { View.generateViewId() }
+        labels.forEachIndexed { i, label ->
+            group.addView(RadioButton(this).apply {
+                id = ids[i]
+                text = label
+                setTextColor(ui.textColor)
+                textSize = 14f
+            })
+        }
+        if (selected in ids.indices) group.check(ids[selected])
+        group.setOnCheckedChangeListener { _, checkedId ->
+            val idx = ids.indexOf(checkedId)
+            if (idx >= 0 && idx != selected) group.post { onPick(idx) }
+        }
+        parent.addView(group)
+    }
+
+    private fun renderSensi() {
+        sensiHost.removeAllViews()
+        val c = ui.card("৯. Sensitivity Recommendation", sensiHost)
+
+        ui.note(c, "Game profile")
+        val games = GameProfiles.all
+        choice(
+            c,
+            games.map { gp ->
+                val inst = live?.games?.firstOrNull { it.profile.id == gp.id }
+                gp.label + when {
+                    inst == null -> ""
+                    inst.installed -> "  ✓ ইনস্টল আছে"
+                    else -> "  (ইনস্টল পাওয়া যায়নি)"
+                }
+            },
+            games.indexOf(game)
+        ) { i ->
+            game = games[i]; store.setGame(game); renderSensi(); renderCalib()
+        }
+
+        ui.note(c, "Play style (বদলালে ডিভাইস রিস্ক্যান হয় না)")
+        val styles = PlayStyle.values()
+        choice(c, styles.map { it.label }, style.ordinal) { i ->
+            style = styles[i]; store.setStyle(style); renderSensi(); renderCalib()
+        }
+
+        val rec = recommendation()
+        if (style == PlayStyle.CUSTOM && store.selectedProfile() == null) {
+            ui.note(c, "কোনো কাস্টম প্রোফাইল সেভ/সিলেক্ট করা নেই — আপাতত Balanced ভিত্তি ধরা হয়েছে। নিচের ক্যালিব্রেশনে সেভ করো।", ui.severityColor(Severity.WARNING))
+        }
+        ui.note(c, "প্রস্তাবিত শুরুর পয়েন্ট (০–${game.limits.max} স্লাইডার)", ui.accent)
+        for (sc in Scope.values()) {
+            val off = rec.feedbackOffsets.getValue(sc)
+            ui.row(c, sc.label, rec.values[sc].toString(), Status.ESTIMATED, null, if (off != 0) "ফিডব্যাক ${if (off > 0) "+" else ""}$off সহ" else null, big = true)
+        }
+        ui.line(c, "আত্মবিশ্বাস: ${rec.confidencePercent}% — কতগুলো ইনপুট সত্যি পাওয়া গেছে তার ভিত্তিতে; হেডশট নির্ভুলতা নয়।", ui.sub)
+        if (rec.adjustments.isNotEmpty()) {
+            ui.note(c, "ডিভাইস-ভিত্তিক সমন্বয় (General-এ পয়েন্ট):")
+            rec.adjustments.forEach { ui.note(c, "• ${it.label}: ${if (it.points >= 0) "+" else ""}${fmt("%.1f", it.points)}") }
+        }
+        if (rec.skipped.isNotEmpty()) ui.note(c, "ডেটা না থাকায় বাদ: ${rec.skipped.joinToString(", ")}", ui.severityColor(Severity.WARNING))
+        ui.note(c, "এগুলো প্রস্তাবিত শুরুর পয়েন্ট, গ্যারান্টিড হেডশট সেটিং নয়। স্লাইডার সীমা (০–${game.limits.max}) গেমের বর্তমান ভার্সনে যাচাই করে নিও। নিজের হাতের ফিডব্যাক দিয়ে ঠিক করো।")
+    }
+
+    // ------------------------------------------------------------------ calibration
+
+    private fun tableRow(parent: ViewGroup, cols: List<String>, header: Boolean = false) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, ui.dp(4), 0, ui.dp(4))
+        }
+        cols.forEachIndexed { i, s ->
+            row.addView(
+                ui.text(s, 13f, if (header) ui.sub else ui.textColor, header || i == 0),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (i == 0) 1.6f else 1f)
+            )
+        }
+        parent.addView(row)
+    }
+
+    private fun renderCalib() {
+        val keepName = nameInput?.text?.toString() ?: ""
+        calibHost.removeAllViews()
+        val rec = recommendation()
+        if (customDraft.isEmpty()) Scope.values().forEach { customDraft[it] = rec.values[it] }
+        val limits = game.limits
+
+        var c = ui.card("১০. Custom Calibration — ফিডব্যাক", calibHost)
+        ui.note(c, "Training Ground-এ এই মান দিয়ে ড্র্যাগ ও এইম কন্ট্রোল টেস্ট করো, তারপর প্রতি স্কোপে কেমন লাগল জানাও। অ্যাপ হেডশট অ্যাকুরেসি মাপতে পারে না — শুধু তোমার ফিডব্যাকে প্রস্তাব ২ পয়েন্ট করে সরায় (সর্বোচ্চ ±${config.feedbackMaxOffset})।")
+        for (sc in Scope.values()) {
+            ui.row(c, sc.label, rec.values[sc].toString(), null, null, null)
+            val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun feedback(feel: Feel) {
+                val cur = store.offsets(style).getValue(sc)
+                store.setOffset(style, sc, Calibration.update(cur, feel, config.feedbackStep, config.feedbackMaxOffset))
+                renderSensi(); renderCalib()
+            }
+            listOf("বেশি লাগছে" to Feel.TOO_HIGH, "ঠিক আছে" to Feel.GOOD, "কম লাগছে" to Feel.TOO_LOW).forEach { (label, feel) ->
+                btns.addView(ui.smallButton(label) { feedback(feel) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            c.addView(btns)
+        }
+        c.addView(ui.smallButton("ফিডব্যাক রিসেট") {
+            store.resetOffsets(style); renderSensi(); renderCalib()
+        })
+
+        c = ui.card("কাস্টম প্রোফাইল ও তুলনা", calibHost)
+        ui.note(c, "নিজের মান বসাও (− / +), তারপর সেভ করো।")
+        for (sc in Scope.values()) {
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ui.dp(2), 0, ui.dp(2)) }
+            line.addView(ui.text(sc.label, 14f, ui.sub), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            line.addView(ui.smallButton("−") { customDraft[sc] = limits.clamp((customDraft[sc] ?: 0) - 1); renderCalib() })
+            line.addView(ui.text((customDraft[sc] ?: 0).toString(), 18f, ui.textColor, true).apply { minWidth = ui.dp(48); gravity = android.view.Gravity.CENTER })
+            line.addView(ui.smallButton("+") { customDraft[sc] = limits.clamp((customDraft[sc] ?: 0) + 1); renderCalib() })
+            c.addView(line)
+        }
+        c.addView(ui.smallButton("প্রস্তাবিত মান কপি করো") {
+            Scope.values().forEach { customDraft[it] = rec.values[it] }; renderCalib()
+        })
+
+        ui.note(c, "প্রস্তাবিত বনাম কাস্টম:")
+        tableRow(c, listOf("স্কোপ", "প্রস্তাবিত", "কাস্টম", "পার্থক্য"), true)
+        for (sc in Scope.values()) {
+            val cu = customDraft[sc] ?: 0
+            val diff = cu - rec.values[sc]
+            tableRow(c, listOf(sc.label, rec.values[sc].toString(), cu.toString(), if (diff > 0) "+$diff" else diff.toString()))
+        }
+
+        val input = EditText(this).apply {
+            hint = "প্রোফাইলের নাম"
+            setHintTextColor(ui.sub)
+            setTextColor(ui.textColor)
+            inputType = InputType.TYPE_CLASS_TEXT
+            setText(keepName)
+        }
+        nameInput = input
+        c.addView(input)
+        c.addView(ui.button("কাস্টম প্রোফাইল সেভ করো", true) {
+            val saved = store.saveProfile(input.text.toString(), SensiSet(Scope.values().associateWith { customDraft[it] ?: 0 }))
+            if (saved == null) Toast.makeText(this, "আগে একটা নাম দাও", Toast.LENGTH_SHORT).show()
+            else {
+                store.setSelectedProfile(saved)
+                Toast.makeText(this, "'$saved' সেভ হয়েছে", Toast.LENGTH_SHORT).show()
+                input.setText("")
+                renderSensi(); renderCalib()
+            }
+        })
+
+        val saved = store.profiles()
+        if (saved.isNotEmpty()) {
+            ui.note(c, "সেভ করা প্রোফাইল (Custom User Profile স্টাইলের ভিত্তি = সিলেক্টেড):")
+            for ((name, set) in saved) {
+                val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val sel = store.selectedProfile() == name
+                line.addView(ui.text((if (sel) "✓ " else "") + name + "  [" + set.encode() + "]", 12f, if (sel) ui.accent else ui.textColor), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                line.addView(ui.smallButton("লোড") {
+                    Scope.values().forEach { customDraft[it] = limits.clamp(set[it]) }
+                    store.setSelectedProfile(name); renderSensi(); renderCalib()
+                })
+                line.addView(ui.smallButton("মুছো") { store.deleteProfile(name); renderSensi(); renderCalib() })
+                c.addView(line)
+            }
+        }
+    }
+
+    private fun renderDpiCompare(parent: LinearLayout, d: DisplayInfo) {
+        val c = ui.card("৪ক. DPI Before / After", parent)
+        val now = DpiSnapshot(d.densityDpi, d.widthPx, d.heightPx, d.refreshHz, recommendation().values, System.currentTimeMillis())
+        val before = store.dpiBaseline()
+        if (before == null) {
+            ui.note(c, "এখনও কোনো 'Before' সেভ করা নেই। এখনকার অবস্থা সেভ করো, তারপর Settings-এ গিয়ে নিজে DPI/Display size বদলাও, ফিরে এলে SensiPro নিজেই আবার পড়ে তুলনা দেখাবে। SensiPro কখনও সিস্টেম DPI নিজে বদলায় না।")
+        } else {
+            val cmp = DpiCompare.compare(before, now)
+            ui.row(c, "আগের DPI", before.dpi.toString(), Status.AVAILABLE, null, "সেভ করা মান")
+            ui.row(c, "এখনকার DPI", now.dpi.toString(), Status.AVAILABLE)
+            ui.row(
+                c, "পরিবর্তন",
+                if (cmp.dpiChanged) "${if (cmp.dpiDelta > 0) "+" else ""}${cmp.dpiDelta} (${cmp.dpiPercent}%)" else "বদলায়নি",
+                Status.AVAILABLE, if (cmp.dpiChanged) Severity.WARNING else Severity.GOOD
+            )
+            ui.row(c, "আগের রেজোলিউশন / Hz", "${before.widthPx}x${before.heightPx} / ${fmt("%.0f", before.refreshHz)}Hz", Status.AVAILABLE)
+            ui.row(c, "এখনকার রেজোলিউশন / Hz", "${now.widthPx}x${now.heightPx} / ${fmt("%.0f", now.refreshHz)}Hz", Status.AVAILABLE)
+            val deltas = cmp.valueDeltas
+            if (deltas != null) {
+                Scope.values().forEach {
+                    val dv = deltas.getValue(it)
+                    ui.row(
+                        c, it.label, "${before.values?.get(it)} → ${now.values?.get(it)}",
+                        Status.ESTIMATED, if (dv != 0) Severity.WARNING else null,
+                        if (dv != 0) "${if (dv > 0) "+" else ""}$dv" else null
+                    )
+                }
+                ui.note(c, "এগুলো প্রস্তাবিত শুরুর পয়েন্টের পার্থক্য, গেমের আসল ফলাফল নয়।")
+            }
+            if (!cmp.anythingChanged) ui.note(c, "সেভ করার পর থেকে কিছু বদলায়নি।")
+        }
+        c.addView(ui.smallButton("এখনকার অবস্থা 'Before' হিসেবে সেভ করো") {
+            store.setDpiBaseline(now)
+            renderInfo()
+        })
+        if (before != null) c.addView(ui.smallButton("সেভ করা Before মুছে ফেলো") {
+            store.setDpiBaseline(null)
+            renderInfo()
+        })
+        c.addView(ui.smallButton("Display সেটিংস খোলো") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) })
+    }
+
+    // ------------------------------------------------------------------ permissions / settings guide
+
+    private fun openSettings(action: String, withPackage: Boolean = false) {
+        try {
+            val i = Intent(action)
+            if (withPackage) i.data = Uri.parse("package:$packageName")
+            startActivity(i)
+        } catch (e: Exception) {
+            Toast.makeText(this, "এই ফোনে সরাসরি খোলা গেল না — Settings-এ হাতে খোঁজো", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun renderGuide(host: LinearLayout) {
+        val c = ui.card("পারমিশন ও সেটিংস গাইড", host)
+        ui.line(c, "SensiPro কোনো পারমিশন চায় না, তাই কোথাও 'Allow' করার কিছু নেই। নিচের সেটিংসগুলো ঠিক রাখলে স্ক্যান ও সেন্সি আরও নির্ভরযোগ্য হয়:")
+        ui.line(c, "• ব্যাটারি সেভার/পাওয়ার সেভিং: বন্ধ রাখো (চালু থাকলে CPU ও রিফ্রেশ রেট কমে যায়)।")
+        c.addView(ui.smallButton("Battery Saver সেটিংস খোলো") { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) })
+        ui.line(c, "• রিফ্রেশ রেট ও Display size/DPI: ডিসপ্লে সেটিংসে দেখো।")
+        c.addView(ui.smallButton("Display সেটিংস খোলো") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) })
+        ui.line(c, "• Developer options: চালু থাকা মানেই DPI বদলানো নয়। না থাকলে: Settings > About phone > Build number ৭ বার ট্যাপ। SensiPro-র জন্য দরকার নেই।")
+        c.addView(ui.smallButton("Developer options খোলো") { openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) })
+        ui.line(c, "• Free Fire শনাক্তকরণ: পারমিশনে নয়, অ্যাপের manifest-এ প্যাকেজ নাম ঘোষণা করে হয় (queries)। ইনস্টল থাকলেও না দেখালে অ্যাপ আপডেট/রিইনস্টল করো।")
+        c.addView(ui.smallButton("SensiPro App info (পারমিশন দেখো)") { openSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, true) })
+        ui.line(c, "যা কোনো সুইচ/পারমিশনে খোলে না:", ui.severityColor(Severity.WARNING))
+        ui.note(c, "অনেক ফোনে CPU লোড ও ফ্রিকোয়েন্সি, গেম চলাকালীন GPU লোড ও আসল FPS, টাচ স্যাম্পলিং রেটের সরাসরি মান, Free Fire-এর ভেতরের ডেটা — এগুলো Android সাধারণ অ্যাপকে দেয় না। রুট/ADB/সিস্টেম অ্যাক্সেস লাগে, যা SensiPro ইচ্ছে করেই ব্যবহার করে না। তাই এগুলো 'Android ব্লক করেছে' বা 'Not available' দেখায়, কখনও বানিয়ে দেখায় না।")
+    }
+
+    // ------------------------------------------------------------------ share
+
+    private fun share() {
+        val hw = hardware
+        val lv = live
+        if (hw == null || lv == null) {
+            Toast.makeText(this, "আগে স্ক্যান শেষ হতে দাও", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val rec = recommendation()
+        val text = buildString {
+            appendLine("SensiPro: ${hw.manufacturer} ${hw.model}")
+            appendLine("Chipset: ${hw.cpu.chipset.marketingName ?: hw.cpu.chipset.rawCode ?: "N/A"}")
+            appendLine("GPU: ${hw.gpu.renderer.value ?: "N/A"}")
+            appendLine("DPI ${lv.display.densityDpi}, ${fmt("%.0f", lv.display.refreshHz)}Hz, RAM ${lv.ram.totalMb}MB")
+            report?.overall?.let { appendLine("Readiness: ${it.score?.toString() ?: "N/A"} (${it.status.label})") }
+            appendLine("${game.label} • ${style.label} (প্রস্তাবিত শুরুর পয়েন্ট)")
+            Scope.values().forEach { appendLine("${it.label}: ${rec.values[it]}") }
+        }.trim()
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(send, "সেন্সি শেয়ার করো"))
+    }
+}
+package com.sensipro.app
+
+import java.util.Locale
+
+/** Locale-safe formatting (avoids Bengali/Arabic digits in numbers shown next to units). */
+fun fmt(format: String, vararg args: Any?): String = String.format(Locale.US, format, *args)
+
+/** Where a value came from. Never mix these up in the UI. */
+enum class Status(val label: String) {
+    AVAILABLE("সরাসরি পাওয়া গেছে"),
+    MEASURED("লাইভ মাপা"),
+    ESTIMATED("আনুমানিক"),
+    NOT_AVAILABLE("পাওয়া যায়নি"),
+    RESTRICTED("Android ব্লক করেছে"),
+    NOT_SUPPORTED("এই ফোনে সাপোর্ট নেই")
+}
+
+enum class Severity { GOOD, WARNING, CRITICAL, UNKNOWN }
+
+/** A value that may be missing, together with the reason/source. Missing is null, never a fake 0. */
+data class Reading<out T>(val value: T?, val status: Status, val note: String? = null) {
+    companion object {
+        fun <T> available(v: T, note: String? = null) = Reading(v, Status.AVAILABLE, note)
+        fun <T> measured(v: T, note: String? = null) = Reading(v, Status.MEASURED, note)
+        fun <T> estimated(v: T, note: String? = null) = Reading(v, Status.ESTIMATED, note)
+        fun <T> missing(note: String? = null): Reading<T> = Reading(null, Status.NOT_AVAILABLE, note)
+        fun <T> restricted(note: String? = null): Reading<T> = Reading(null, Status.RESTRICTED, note)
+        fun <T> unsupported(note: String? = null): Reading<T> = Reading(null, Status.NOT_SUPPORTED, note)
+    }
+}
+
+enum class PressureLevel(val label: String) {
+    NORMAL("স্বাভাবিক"), ELEVATED("বাড়ছে"), HIGH("বেশি"), CRITICAL("ক্রিটিক্যাল")
+}
+
+enum class DensityState { UNKNOWN, MATCHES_DEFAULT, DIFFERS_FROM_DEFAULT }
+
+// ---------------- static hardware ----------------
+
+data class CpuCluster(val name: String, val count: Int)
+
+data class CpuHardware(
+    val socManufacturer: Reading<String>,
+    val socModel: Reading<String>,
+    val chipset: ChipsetInfo,
+    val hardwareName: Reading<String>,
+    val primaryAbi: String,
+    val supportedAbis: List<String>,
+    val is64Bit: Boolean,
+    val availableCores: Int,
+    val totalCores: Reading<Int>,
+    val clusters: Reading<List<CpuCluster>>,
+    val minFreqMhz: Reading<Int>,
+    val maxFreqMhz: Reading<Int>
+)
+
+data class GpuHardware(
+    val vendor: Reading<String>,
+    val renderer: Reading<String>,
+    val glVersion: Reading<String>,
+    val glEsDeclared: Reading<String>,
+    val vulkan: Reading<String>,
+    val maxTextureSize: Reading<Int>,
+    val extensionCount: Reading<Int>,
+    val capabilities: List<String>,
+    val estimate: GpuEstimate?
+)
+
+data class TouchDevice(
+    val name: String,
+    val xMax: Float?,
+    val yMax: Float?,
+    val hasPressure: Boolean,
+    val hasSize: Boolean
+)
+
+data class TouchHardware(
+    val hasTouchscreen: Boolean,
+    val multitouch: Reading<String>,
+    val devices: List<TouchDevice>,
+    val samplingRateHz: Reading<Int>
+)
+
+data class HardwareInfo(
+    val manufacturer: String,
+    val model: String,
+    val androidVersion: String,
+    val sdkInt: Int,
+    val securityPatch: Reading<String>,
+    val cpu: CpuHardware,
+    val gpu: GpuHardware,
+    val touch: TouchHardware
+)
+
+// ---------------- live / changeable ----------------
+
+data class RamInfo(
+    val totalMb: Long,
+    val availMb: Long,
+    val usedMb: Long,
+    val usedPercent: Int,
+    val lowMemory: Boolean,
+    val thresholdMb: Long,
+    val isLowRamDevice: Boolean,
+    val pressure: Reading<PressureLevel>
+)
+
+data class DisplayInfo(
+    val densityDpi: Int,
+    val factoryDensity: Reading<Int>,
+    val densityOverride: Reading<String>,
+    val densityState: DensityState,
+    val xdpi: Float,
+    val ydpi: Float,
+    val widthPx: Int,
+    val heightPx: Int,
+    val inches: Reading<Double>,
+    val refreshHz: Float,
+    val currentMode: String?,
+    val supportedModes: List<String>,
+    val resolutionScale: Reading<String>,
+    val fontScale: Float,
+    val smallestWidthDp: Int
+)
+
+data class BatteryInfo(
+    val percent: Reading<Int>,
+    val tempC: Reading<Float>,
+    val health: String,
+    val charging: Boolean?,
+    val cycles: Reading<Int>
+)
+
+data class ThermalInfo(val status: Int, val label: String, val headroom: Reading<Float>)
+
+data class PowerInfo(val powerSave: Reading<Boolean>, val sustainedPerf: Reading<Boolean>)
+
+data class GameInstall(val profile: GameProfile, val installed: Boolean, val version: String?)
+
+data class LiveInfo(
+    val ram: RamInfo,
+    val display: DisplayInfo,
+    val battery: BatteryInfo,
+    val thermal: ThermalInfo,
+    val power: PowerInfo,
+    val freeStorageGb: Reading<Double>,
+    val cpuCurFreqMhz: Reading<Int>,
+    val cpuLoadPercent: Reading<Int>,
+    val games: List<GameInstall>
+)
+package com.sensipro.app
+
+import android.content.Context
+
+/** Tiny SharedPreferences wrapper: selected style/game, feedback offsets, custom profiles. */
+class ProfileStore(context: Context) {
+
+    private val p = context.applicationContext.getSharedPreferences("sensipro_prefs", Context.MODE_PRIVATE)
+
+    fun style(): PlayStyle =
+        PlayStyle.values().firstOrNull { it.name == p.getString("style", null) } ?: PlayStyle.BALANCED
+
+    fun setStyle(s: PlayStyle) = p.edit().putString("style", s.name).apply()
+
+    fun game(): GameProfile = GameProfiles.byId(p.getString("game", null))
+    fun setGame(g: GameProfile) = p.edit().putString("game", g.id).apply()
+
+    fun offsets(style: PlayStyle): Map<Scope, Int> =
+        Scope.values().associateWith { p.getInt("fb_${style.name}_${it.name}", 0) }
+
+    fun setOffset(style: PlayStyle, scope: Scope, v: Int) =
+        p.edit().putInt("fb_${style.name}_${scope.name}", v).apply()
+
+    fun resetOffsets(style: PlayStyle) {
+        val e = p.edit()
+        Scope.values().forEach { e.remove("fb_${style.name}_${it.name}") }
+        e.apply()
+    }
+
+    private fun clean(name: String) = name.replace(Regex("[=\\n|]"), "_").trim().take(24)
+
+    fun profiles(): Map<String, SensiSet> {
+        val raw = p.getString("profiles", "") ?: ""
+        val out = LinkedHashMap<String, SensiSet>()
+        for (line in raw.split('\n')) {
+            val i = line.indexOf('=')
+            if (i <= 0) continue
+            SensiSet.decode(line.substring(i + 1))?.let { out[line.substring(0, i)] = it }
+        }
+        return out
+    }
+
+    private fun writeProfiles(m: Map<String, SensiSet>) =
+        p.edit().putString("profiles", m.entries.joinToString("\n") { "${it.key}=${it.value.encode()}" }).apply()
+
+    fun saveProfile(name: String, set: SensiSet): String? {
+        val n = clean(name)
+        if (n.isEmpty()) return null
+        val m = LinkedHashMap(profiles())
+        m[n] = set
+        writeProfiles(m)
+        return n
+    }
+
+    fun deleteProfile(name: String) {
+        val m = LinkedHashMap(profiles())
+        m.remove(name)
+        writeProfiles(m)
+        if (selectedProfile() == name) setSelectedProfile(null)
+    }
+
+    fun selectedProfile(): String? = p.getString("selected_profile", null)
+    fun setSelectedProfile(name: String?) = p.edit().putString("selected_profile", name).apply()
+
+    // DPI before/after baseline (one saved snapshot to compare against)
+    fun dpiBaseline(): DpiSnapshot? = DpiSnapshot.decode(p.getString("dpi_baseline", null))
+    fun setDpiBaseline(s: DpiSnapshot?) =
+        p.edit().apply { if (s == null) remove("dpi_baseline") else putString("dpi_baseline", s.encode()) }.apply()
+}
+package com.sensipro.app
+
+enum class ChipsetFamily(val label: String) {
+    SNAPDRAGON("Qualcomm Snapdragon"),
+    DIMENSITY("MediaTek Dimensity"),
+    HELIO("MediaTek Helio"),
+    MEDIATEK("MediaTek"),
+    EXYNOS("Samsung Exynos"),
+    TENSOR("Google Tensor"),
+    UNISOC("Unisoc"),
+    KIRIN("HiSilicon Kirin"),
+    UNKNOWN("অজানা")
+}
+
+/**
+ * tierScore is a rough 0..100 ESTIMATE from a name/code lookup. It is not a measurement.
+ * nameFromTable = marketing name was looked up from a code table (may be approximate).
+ */
+data class ChipsetInfo(
+    val family: ChipsetFamily,
+    val marketingName: String?,
+    val rawCode: String?,
+    val tierScore: Int?,
+    val nameFromTable: Boolean
+)
+
+object ChipsetClassifier {
+
+    private data class Known(val family: ChipsetFamily, val name: String, val score: Int)
+
+    // Only codes that are well known. Anything else shows the raw code; nothing is invented.
+    private val table: Map<String, Known> = mapOf(
+        "SM8750" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 8 Elite", 96),
+        "SM8650" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 8 Gen 3", 92),
+        "SM8550" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 8 Gen 2", 88),
+        "SM8475" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 8+ Gen 1", 84),
+        "SM8450" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 8 Gen 1", 80),
+        "SM8350" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 888", 76),
+        "SM8250" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 865", 70),
+        "SM8150" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 855", 62),
+        "SM7475" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 7+ Gen 2", 70),
+        "SM7450" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 7 Gen 1", 62),
+        "SM7325" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 778G family", 56),
+        "SM7250" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 765G", 54),
+        "SM6375" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 695", 42),
+        "SM6225" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 680", 36),
+        "SM6115" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 662", 32),
+        "SM4350" to Known(ChipsetFamily.SNAPDRAGON, "Snapdragon 480", 34),
+        "MT6989" to Known(ChipsetFamily.DIMENSITY, "Dimensity 9300", 92),
+        "MT6985" to Known(ChipsetFamily.DIMENSITY, "Dimensity 9200", 88),
+        "MT6983" to Known(ChipsetFamily.DIMENSITY, "Dimensity 9000", 84),
+        "MT6895" to Known(ChipsetFamily.DIMENSITY, "Dimensity 8100", 72),
+        "MT6893" to Known(ChipsetFamily.DIMENSITY, "Dimensity 1200", 66),
+        "MT6891" to Known(ChipsetFamily.DIMENSITY, "Dimensity 1100", 62),
+        "MT6781" to Known(ChipsetFamily.HELIO, "Helio G96", 46),
+        "MT6785" to Known(ChipsetFamily.HELIO, "Helio G90/G95 family", 48),
+        "MT6769" to Known(ChipsetFamily.HELIO, "Helio G70/G80/G85 family", 40),
+        "MT6765" to Known(ChipsetFamily.HELIO, "Helio P35/G35 family", 28),
+        "GS101" to Known(ChipsetFamily.TENSOR, "Google Tensor G1", 70),
+        "GS201" to Known(ChipsetFamily.TENSOR, "Google Tensor G2", 72),
+        "ZUMAPRO" to Known(ChipsetFamily.TENSOR, "Google Tensor G4", 78),
+        "ZUMA" to Known(ChipsetFamily.TENSOR, "Google Tensor G3", 76)
+    )
+
+    private fun clean(s: String?): String? {
+        val t = s?.trim()
+        return if (t.isNullOrEmpty() || t.equals("unknown", true)) null else t
+    }
+
+    fun familyFromManufacturer(m: String?): ChipsetFamily? {
+        val u = clean(m)?.uppercase() ?: return null
+        return when {
+            u.contains("QTI") || u.contains("QUALCOMM") -> ChipsetFamily.SNAPDRAGON
+            u.contains("MEDIATEK") -> ChipsetFamily.MEDIATEK
+            u.contains("SAMSUNG") -> ChipsetFamily.EXYNOS
+            u.contains("GOOGLE") -> ChipsetFamily.TENSOR
+            u.contains("UNISOC") || u.contains("SPREADTRUM") -> ChipsetFamily.UNISOC
+            u.contains("HISILICON") || u.contains("HUAWEI") -> ChipsetFamily.KIRIN
+            else -> null
+        }
+    }
+
+    fun classify(socManufacturer: String?, socModel: String?, hardware: String?): ChipsetInfo {
+        val mfr = familyFromManufacturer(socManufacturer)
+        val candidates = listOfNotNull(clean(socModel), clean(hardware))
+        if (candidates.isEmpty()) return ChipsetInfo(mfr ?: ChipsetFamily.UNKNOWN, null, null, null, false)
+
+        // 1) exact table hit (longest key first so ZUMAPRO wins over ZUMA)
+        val keys = table.keys.sortedByDescending { it.length }
+        for (c in candidates) {
+            val u = c.uppercase()
+            val key = keys.firstOrNull { u.contains(it) }
+            if (key != null) {
+                val k = table.getValue(key)
+                return ChipsetInfo(k.family, k.name, c, k.score, true)
+            }
+        }
+        // 2) pattern based family/tier estimate
+        for (c in candidates) byPattern(c, mfr)?.let { return it }
+        // 3) family only
+        val raw = candidates.first()
+        return ChipsetInfo(mfr ?: ChipsetFamily.UNKNOWN, null, raw, null, false)
+    }
+
+    private fun byPattern(code: String, mfr: ChipsetFamily?): ChipsetInfo? {
+        val u = code.uppercase()
+
+        Regex("""DIMENSITY\s*(\d{3,4})""").find(u)?.let { m ->
+            val n = m.groupValues[1].toInt()
+            val s = when {
+                n >= 9000 -> 88
+                n >= 8000 -> 74
+                n >= 7000 -> 58
+                n >= 6000 -> 48
+                n >= 1000 -> 66
+                else -> null
+            }
+            return ChipsetInfo(ChipsetFamily.DIMENSITY, code, code, s, false)
+        }
+        Regex("""HELIO\s*([GPX])\s*(\d{2,3})""").find(u)?.let { m ->
+            val n = m.groupValues[2].toInt()
+            val s = when {
+                m.groupValues[1] == "X" -> 50
+                n >= 90 -> 50
+                n >= 80 -> 42
+                n >= 70 -> 36
+                else -> 28
+            }
+            return ChipsetInfo(ChipsetFamily.HELIO, code, code, s, false)
+        }
+        Regex("""\b(SM|SDM|MSM|APQ)(\d)(\d{2,3})\b""").find(u)?.let { m ->
+            val d = m.groupValues[2].toInt()
+            val s: Int? = if (m.groupValues[1] == "SM") {
+                when (d) { 8 -> 80; 7 -> 60; 6 -> 44; 4 -> 30; else -> null }
+            } else {
+                when (d) { 8 -> 62; 7 -> 48; 6 -> 36; else -> null }
+            }
+            return ChipsetInfo(ChipsetFamily.SNAPDRAGON, null, code, s, false)
+        }
+        if (u.contains("SNAPDRAGON")) return ChipsetInfo(ChipsetFamily.SNAPDRAGON, code, code, null, false)
+        if (u == "QCOM") return ChipsetInfo(ChipsetFamily.SNAPDRAGON, null, code, null, false)
+        if (u.contains("TENSOR")) return ChipsetInfo(ChipsetFamily.TENSOR, code, code, null, false)
+
+        Regex("""EXYNOS\s*(\d{3,4})""").find(u)?.let { m ->
+            val n = m.groupValues[1].toInt()
+            return ChipsetInfo(ChipsetFamily.EXYNOS, code, code, if (n >= 2000) 80 else null, false)
+        }
+        Regex("""\bS5E(\d{4})""").find(u)?.let { m ->
+            val s = if (m.groupValues[1].startsWith("99")) 78 else null
+            return ChipsetInfo(ChipsetFamily.EXYNOS, null, code, s, false)
+        }
+        if (u.contains("UNISOC") || u.contains("SPREADTRUM") || Regex("""\b(UMS|SC)\d{3,4}""").containsMatchIn(u)) {
+            return ChipsetInfo(ChipsetFamily.UNISOC, null, code, 28, false)
+        }
+        Regex("""^T(\d)(\d{2})$""").find(u)?.let { m ->
+            val s = if (m.groupValues[1] == "7") 38 else 30
+            return ChipsetInfo(ChipsetFamily.UNISOC, "Unisoc $code", code, s, false)
+        }
+        if (u.contains("KIRIN") || u.startsWith("HI3") || u.startsWith("HI6")) {
+            return ChipsetInfo(ChipsetFamily.KIRIN, null, code, null, false)
+        }
+        if (Regex("""\bMT\d{4}""").containsMatchIn(u) || u.contains("MEDIATEK")) {
+            return ChipsetInfo(ChipsetFamily.MEDIATEK, null, code, null, false)
+        }
+        return null
+    }
+}
+
+data class GpuEstimate(val family: String, val score: Int?, val note: String)
+
+/** Name-based GPU class lookup. This is an ESTIMATE from the model name, never a measurement. */
+object GpuClassifier {
+
+    private val adreno = listOf(
+        800 to 95, 750 to 90, 740 to 86, 730 to 82, 720 to 76, 700 to 70, 660 to 66, 650 to 62,
+        640 to 58, 630 to 52, 620 to 46, 618 to 44, 612 to 38, 610 to 36, 600 to 32,
+        540 to 44, 530 to 40, 510 to 32, 500 to 30
+    )
+    private val mali = listOf(
+        900 to 92, 725 to 82, 720 to 78, 715 to 74, 710 to 70, 615 to 68, 610 to 60,
+        78 to 66, 77 to 60, 76 to 48, 72 to 42, 71 to 36, 68 to 50, 57 to 38, 52 to 32, 51 to 28, 31 to 20
+    )
+
+    fun estimate(renderer: String?): GpuEstimate? {
+        val r = renderer?.trim()?.uppercase()
+        if (r.isNullOrEmpty()) return null
+        if (r.contains("SWIFTSHADER") || r.contains("LLVMPIPE") || r.contains("ANGLE (GOOGLE")) {
+            return GpuEstimate("Software renderer", null, "সফটওয়্যার রেন্ডারার (এমুলেটর?) — স্কোর দেওয়া হয়নি")
+        }
+        Regex("""ADRENO[^0-9]*(\d{3})""").find(r)?.let { m ->
+            val n = m.groupValues[1].toInt()
+            return GpuEstimate("Adreno", adreno.firstOrNull { n >= it.first }?.second ?: 18, "নাম দেখে আনুমানিক ক্লাস")
+        }
+        Regex("""(?:MALI|IMMORTALIS)-?G(\d{2,3})""").find(r)?.let { m ->
+            val g = m.groupValues[1].toInt()
+            return GpuEstimate("Mali", mali.firstOrNull { g >= it.first }?.second ?: 18, "নাম দেখে আনুমানিক ক্লাস")
+        }
+        Regex("""XCLIPSE\s*(\d{3})""").find(r)?.let { m ->
+            val n = m.groupValues[1].toInt()
+            return GpuEstimate("Xclipse", if (n >= 940) 88 else 78, "নাম দেখে আনুমানিক ক্লাস")
+        }
+        if (r.contains("POWERVR")) return GpuEstimate("PowerVR", 22, "নাম দেখে আনুমানিক ক্লাস")
+        return GpuEstimate("Unknown", null, "এই GPU মডেল চেনা যায়নি — স্কোর দেওয়া হয়নি")
+    }
+}
+
+data class CpuInfoParse(val hardware: String?, val coreParts: List<Pair<String, String>>)
+
+object CpuInfoParser {
+
+    private val armParts = mapOf(
+        "0xd03" to "Cortex-A53", "0xd05" to "Cortex-A55", "0xd07" to "Cortex-A57",
+        "0xd08" to "Cortex-A72", "0xd09" to "Cortex-A73", "0xd0a" to "Cortex-A75",
+        "0xd0b" to "Cortex-A76", "0xd0d" to "Cortex-A77", "0xd41" to "Cortex-A78",
+        "0xd44" to "Cortex-X1", "0xd46" to "Cortex-A510", "0xd47" to "Cortex-A710",
+        "0xd48" to "Cortex-X2", "0xd4d" to "Cortex-A715", "0xd4e" to "Cortex-X3",
+        "0xd80" to "Cortex-A520", "0xd81" to "Cortex-A720", "0xd82" to "Cortex-X4"
+    )
+
+    fun parse(text: String): CpuInfoParse {
+        var hardware: String? = null
+        var impl: String? = null
+        val parts = mutableListOf<Pair<String, String>>()
+        for (line in text.lineSequence()) {
+            val idx = line.indexOf(':')
+            if (idx < 0) continue
+            val key = line.substring(0, idx).trim().lowercase()
+            val v = line.substring(idx + 1).trim()
+            when (key) {
+                "hardware" -> if (v.isNotEmpty()) hardware = v
+                "cpu implementer" -> impl = v.lowercase()
+                "cpu part" -> parts.add((impl ?: "") to v.lowercase())
+            }
+        }
+        return CpuInfoParse(hardware, parts)
+    }
+
+    fun clusters(parts: List<Pair<String, String>>): List<CpuCluster> {
+        val order = LinkedHashMap<String, Int>()
+        for ((impl, part) in parts) {
+            val name = if (impl == "0x41" && armParts.containsKey(part)) armParts.getValue(part)
+            else "CPU part $part (implementer $impl)"
+            order[name] = (order[name] ?: 0) + 1
+        }
+        return order.map { CpuCluster(it.key, it.value) }
+    }
+
+    /** "0-7" -> 8, "0-3,6-7" -> 6 */
+    fun parseCpuRange(s: String?): Int? {
+        val t = s?.trim()
+        if (t.isNullOrEmpty()) return null
+        var total = 0
+        for (seg in t.split(',')) {
+            val p = seg.trim().split('-')
+            val a = p[0].toIntOrNull() ?: return null
+            val b = if (p.size > 1) (p[1].toIntOrNull() ?: return null) else a
+            if (b < a) return null
+            total += b - a + 1
+        }
+        return total
+    }
+
+    fun parseStat(text: String): Pair<Long, Long>? {
+        val line = text.lineSequence().firstOrNull { it.startsWith("cpu ") } ?: return null
+        val nums = line.trim().split(Regex("\\s+")).drop(1).mapNotNull { it.toLongOrNull() }
+        if (nums.size < 5) return null
+        return (nums[3] + nums[4]) to nums.take(8).sum()
+    }
+
+    fun loadPercent(a: Pair<Long, Long>, b: Pair<Long, Long>): Int? {
+        val dt = b.second - a.second
+        val di = b.first - a.first
+        if (dt <= 0) return null
+        return (((dt - di) * 100.0) / dt).toInt().coerceIn(0, 100)
+    }
+}
+package com.sensipro.app
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** Small programmatic UI kit (dark gaming look). No XML or extra libraries needed. */
+class Ui(private val ctx: Context) {
+
+    val bg = Color.parseColor("#0E1318")
+    val cardBg = Color.parseColor("#18212B")
+    val textColor = Color.parseColor("#E8EEF4")
+    val sub = Color.parseColor("#8FA1B3")
+    val accent = Color.parseColor("#19C3A6")
+    private val good = Color.parseColor("#2ECC71")
+    private val warn = Color.parseColor("#F5B041")
+    private val crit = Color.parseColor("#E74C3C")
+    private val unknown = Color.parseColor("#6B7B8A")
+
+    private val match = ViewGroup.LayoutParams.MATCH_PARENT
+    private val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+
+    fun dp(v: Int): Int = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
+
+    fun severityColor(s: Severity): Int = when (s) {
+        Severity.GOOD -> good
+        Severity.WARNING -> warn
+        Severity.CRITICAL -> crit
+        Severity.UNKNOWN -> unknown
+    }
+
+    fun statusColor(s: Status): Int = when (s) {
+        Status.AVAILABLE -> Color.parseColor("#5DADE2")
+        Status.MEASURED -> accent
+        Status.ESTIMATED -> warn
+        Status.NOT_AVAILABLE -> unknown
+        Status.RESTRICTED -> Color.parseColor("#E67E22")
+        Status.NOT_SUPPORTED -> unknown
+    }
+
+    fun text(t: String, sp: Float = 14f, color: Int = textColor, bold: Boolean = false): TextView =
+        TextView(ctx).apply {
+            text = t
+            textSize = sp
+            setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    fun card(title: String, parent: ViewGroup): LinearLayout {
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(cardBg)
+                cornerRadius = dp(14).toFloat()
+            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        box.addView(text(title, 17f, accent, true))
+        parent.addView(box, LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(12) })
+        return box
+    }
+
+    fun note(parent: ViewGroup, t: String, color: Int = sub) {
+        parent.addView(text(t, 12f, color).apply { setPadding(0, dp(4), 0, dp(2)) })
+    }
+
+    fun line(parent: ViewGroup, t: String, color: Int = textColor) {
+        parent.addView(text(t, 14f, color).apply { setPadding(0, dp(3), 0, dp(3)) })
+    }
+
+    fun row(
+        parent: ViewGroup, label: String, value: String,
+        status: Status? = null, severity: Severity? = null, note: String? = null, big: Boolean = false
+    ) {
+        val r = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(5), 0, dp(5))
+        }
+        r.addView(text(label, if (big) 16f else 13f, sub), LinearLayout.LayoutParams(0, wrap, 1f))
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val vColor = severity?.let { severityColor(it) } ?: textColor
+        col.addView(text(value, if (big) 20f else 14f, vColor, true).apply { gravity = Gravity.END })
+        if (status != null) {
+            col.addView(text("● ${status.label}", 10f, statusColor(status)).apply { gravity = Gravity.END })
+        }
+        if (!note.isNullOrBlank()) {
+            col.addView(text(note, 10f, sub).apply { gravity = Gravity.END })
+        }
+        r.addView(col, LinearLayout.LayoutParams(0, wrap, 1.4f))
+        parent.addView(r)
+    }
+
+    fun <T> reading(
+        parent: ViewGroup, label: String, r: Reading<T>,
+        severity: Severity? = null, format: (T) -> String = { it.toString() }
+    ) {
+        val v = r.value
+        if (v != null) row(parent, label, format(v), r.status, severity, r.note)
+        else row(parent, label, "Not available", r.status, Severity.UNKNOWN, r.note)
+    }
+
+    fun scoreBar(parent: ViewGroup, c: ScoreCard) {
+        val head = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, dp(3))
+        }
+        head.addView(text(c.title, 13f, textColor, true), LinearLayout.LayoutParams(0, wrap, 1f))
+        head.addView(
+            text(if (c.score != null) "${c.score}/100" else "N/A", 14f, severityColor(c.severity), true)
+        )
+        parent.addView(head)
+        val track = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply { setColor(Color.parseColor("#2A3644")); cornerRadius = dp(4).toFloat() }
+        }
+        val s = c.score
+        if (s != null) {
+            track.addView(View(ctx).apply {
+                background = GradientDrawable().apply { setColor(severityColor(c.severity)); cornerRadius = dp(4).toFloat() }
+            }, LinearLayout.LayoutParams(0, dp(8), s.toFloat().coerceAtLeast(1f)))
+            track.addView(View(ctx), LinearLayout.LayoutParams(0, dp(8), (100 - s).toFloat().coerceAtLeast(0f)))
+        } else {
+            track.addView(View(ctx), LinearLayout.LayoutParams(0, dp(8), 1f))
+        }
+        parent.addView(track, LinearLayout.LayoutParams(match, dp(8)))
+        parent.addView(text("● ${c.status.label} — ${c.basis}", 10f, statusColor(c.status)).apply { setPadding(0, dp(3), 0, 0) })
+    }
+
+    fun button(label: String, primary: Boolean = false, onClick: () -> Unit): Button = Button(ctx).apply {
+        text = label
+        setAllCaps(false)
+        setTextColor(if (primary) Color.BLACK else textColor)
+        background = GradientDrawable().apply {
+            setColor(if (primary) accent else Color.parseColor("#2A3644"))
+            cornerRadius = dp(10).toFloat()
+        }
+        setOnClickListener { onClick() }
+    }
+
+    fun smallButton(label: String, onClick: () -> Unit): Button = button(label, false, onClick).apply {
+        textSize = 12f
+        minHeight = 0
+        minimumHeight = 0
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+    }
+}
+package com.sensipro.app
+
+import kotlin.math.roundToInt
+
+data class ScoreCard(
+    val title: String,
+    val score: Int?,
+    val status: Status,
+    val severity: Severity,
+    val basis: String
+)
+
+data class Advice(val severity: Severity, val text: String)
+
+data class ScoreInputs(
+    val benchmarkCpuScore: Int?,
+    val chipsetTierScore: Int?,
+    val gpuEstimateScore: Int?,
+    val totalRamMb: Long,
+    val availRamMb: Long,
+    val lowMemory: Boolean,
+    val refreshHz: Float,
+    val widthPx: Int,
+    val heightPx: Int,
+    val thermalStatus: Int,          // -1 = unknown
+    val batteryTempC: Float?,
+    val powerSave: Boolean?,
+    val jankPercent: Double?
+)
+
+data class ReadinessReport(
+    val cpu: ScoreCard,
+    val gpu: ScoreCard,
+    val ram: ScoreCard,
+    val display: ScoreCard,
+    val thermal: ScoreCard,
+    val overall: ScoreCard,
+    val advice: List<Advice>
+)
+
+object Scoring {
+
+    const val CAP_FULL = 95
+    const val CAP_PARTIAL = 80
+
+    fun severityOf(score: Int?): Severity = when {
+        score == null -> Severity.UNKNOWN
+        score >= 70 -> Severity.GOOD
+        score >= 45 -> Severity.WARNING
+        else -> Severity.CRITICAL
+    }
+
+    private fun card(title: String, raw: Int, status: Status, basis: String): ScoreCard {
+        val s = raw.coerceIn(0, CAP_FULL)
+        return ScoreCard(title, s, status, severityOf(s), basis)
+    }
+
+    private fun none(title: String, basis: String) =
+        ScoreCard(title, null, Status.NOT_AVAILABLE, Severity.UNKNOWN, basis)
+
+    fun cpu(i: ScoreInputs): ScoreCard = when {
+        i.benchmarkCpuScore != null -> card(
+            "CPU Performance", i.benchmarkCpuScore, Status.MEASURED,
+            "সিঙ্গেল + মাল্টি-থ্রেড বেঞ্চমার্ক। থ্রেশহোল্ড প্রোভিশনাল — আসল ডিভাইস টেস্টে এখনও ক্যালিব্রেট হয়নি।"
+        )
+        i.chipsetTierScore != null -> card(
+            "CPU Performance", i.chipsetTierScore, Status.ESTIMATED,
+            "চিপসেটের নাম/কোড দেখে আনুমানিক। বেঞ্চমার্ক চালালে মাপা স্কোর আসবে।"
+        )
+        else -> none("CPU Performance", "চিপসেট চেনা যায়নি এবং বেঞ্চমার্ক চালানো হয়নি।")
+    }
+
+    fun gpu(i: ScoreInputs): ScoreCard =
+        if (i.gpuEstimateScore != null) card(
+            "GPU Performance", i.gpuEstimateScore, Status.ESTIMATED,
+            "GPU মডেলের নাম দেখে আনুমানিক ক্লাস। গেম চলার সময়ের GPU পারফরম্যান্স মাপা হয়নি (Android অ্যাপকে GPU লোড দেয় না)।"
+        ) else none("GPU Performance", "GPU মডেল পড়া যায়নি বা চেনা যায়নি — স্কোর দেওয়া হয়নি।")
+
+    fun ram(i: ScoreInputs): ScoreCard {
+        if (i.totalRamMb <= 0) return none("RAM Condition", "RAM তথ্য পাওয়া যায়নি।")
+        val gb = i.totalRamMb / 1024.0
+        val capacity = when {
+            gb < 2.5 -> 25
+            gb < 3.5 -> 40
+            gb < 4.5 -> 55
+            gb < 6.5 -> 68
+            gb < 8.5 -> 80
+            gb < 12.5 -> 88
+            else -> 92
+        }
+        val frac = i.availRamMb.toDouble() / i.totalRamMb
+        val avail = when {
+            frac >= 0.45 -> 100
+            frac >= 0.30 -> 80
+            frac >= 0.18 -> 55
+            frac >= 0.10 -> 30
+            else -> 10
+        }
+        var s = (0.6 * capacity + 0.4 * avail).roundToInt()
+        if (i.lowMemory) s = s.coerceAtMost(35)
+        return card("RAM Condition", s, Status.MEASURED, "মোট RAM (৬০%) + এই মুহূর্তে ফাঁকা RAM (৪০%)।")
+    }
+
+    fun display(i: ScoreInputs): ScoreCard {
+        if (i.refreshHz <= 0f) return none("Display Capability", "রিফ্রেশ রেট পড়া যায়নি।")
+        val base = when {
+            i.refreshHz >= 143f -> 92
+            i.refreshHz >= 119f -> 88
+            i.refreshHz >= 89f -> 75
+            else -> 55
+        }
+        val side = minOf(i.widthPx, i.heightPx)
+        val adj = when {
+            side >= 1080 -> 4
+            side >= 720 -> 0
+            else -> -8
+        }
+        return card("Display Capability", base + adj, Status.AVAILABLE, "রিফ্রেশ রেট ও রেজোলিউশন। গেম নিজে এই রেট ব্যবহার করবে কি না তা আলাদা বিষয়।")
+    }
+
+    fun thermal(i: ScoreInputs): ScoreCard {
+        val fromStatus: Int? = when (i.thermalStatus) {
+            0 -> 95
+            1 -> 80
+            2 -> 60
+            3 -> 35
+            4 -> 15
+            5, 6 -> 5
+            else -> null
+        }
+        val fromTemp: Int? = i.batteryTempC?.let {
+            when {
+                it < 35f -> 90
+                it < 40f -> 75
+                it < 43f -> 55
+                it < 46f -> 30
+                else -> 10
+            }
+        }
+        return when {
+            fromStatus != null -> {
+                val s = if (fromTemp != null) minOf(fromStatus, fromTemp) else fromStatus
+                card("Thermal Condition", s, Status.MEASURED, "Android থার্মাল স্ট্যাটাস ও ব্যাটারি তাপমাত্রার খারাপটা ধরা হয়েছে।")
+            }
+            fromTemp != null -> card("Thermal Condition", fromTemp, Status.ESTIMATED, "থার্মাল API নেই; শুধু ব্যাটারি তাপমাত্রা থেকে আনুমানিক।")
+            else -> none("Thermal Condition", "থার্মাল ও তাপমাত্রা কোনোটাই পড়া যায়নি।")
+        }
+    }
+
+    fun evaluate(i: ScoreInputs): ReadinessReport {
+        val cpu = cpu(i)
+        val gpu = gpu(i)
+        val ram = ram(i)
+        val display = display(i)
+        val thermal = thermal(i)
+
+        val weighted = listOf(cpu to 0.25, gpu to 0.25, ram to 0.15, display to 0.10, thermal to 0.25)
+        val have = weighted.filter { it.first.score != null }
+        val missing = weighted.size - have.size
+
+        val overall: ScoreCard = if (have.size < 3) {
+            none("Overall Gaming Readiness", "অন্তত ৩টি ক্ষেত্রের ডেটা না থাকলে সামগ্রিক স্কোর দেওয়া হয় না।")
+        } else {
+            var raw = have.sumOf { (it.first.score ?: 0) * it.second } / have.sumOf { it.second }
+            if (i.powerSave == true) raw -= 8
+            val j = i.jankPercent
+            if (j != null) raw -= if (j >= 20) 6 else if (j >= 10) 3 else 0
+            val cap = if (missing > 0) CAP_PARTIAL else CAP_FULL
+            val estimated = have.count { it.first.status == Status.ESTIMATED }
+            val basis = "${have.size}/5 ক্ষেত্রের ডেটা ব্যবহার হয়েছে, এর মধ্যে ${estimated}টি আনুমানিক। " +
+                "এটা গেমের আসল FPS নয়। সর্বোচ্চ সীমা $cap।"
+            val status = if (estimated > 0) Status.ESTIMATED else Status.MEASURED
+            val s = raw.roundToInt().coerceIn(0, cap)
+            ScoreCard("Overall Gaming Readiness", s, status, severityOf(s), basis)
+        }
+        return ReadinessReport(cpu, gpu, ram, display, thermal, overall, advice(i))
+    }
+
+    fun advice(i: ScoreInputs): List<Advice> {
+        val out = mutableListOf<Advice>()
+        if (i.lowMemory) out += Advice(Severity.CRITICAL, "RAM এখন কম — ব্যাকগ্রাউন্ড অ্যাপ বন্ধ করে খেল।")
+        if (i.thermalStatus >= 3) out += Advice(Severity.CRITICAL, "ফোন থ্রটলিং করার মতো গরম — ঠান্ডা হলে আবার স্ক্যান কর।")
+        else if (i.thermalStatus == 2) out += Advice(Severity.WARNING, "ফোন মোটামুটি গরম, কিছুক্ষণ পর পারফরম্যান্স কমতে পারে।")
+        val t = i.batteryTempC
+        if (t != null && t >= 42f) out += Advice(Severity.WARNING, "ব্যাটারি ${fmt("%.1f", t)}°C — চার্জে দিয়ে খেলা এড়াও।")
+        if (i.powerSave == true) out += Advice(Severity.WARNING, "ব্যাটারি সেভার চালু — CPU/রিফ্রেশ রেট সীমিত হতে পারে, বন্ধ করে দেখ।")
+        val j = i.jankPercent
+        if (j != null && j >= 10) out += Advice(Severity.WARNING, "ফ্রেম টেস্টে অস্থিরতা ধরা পড়েছে (${fmt("%.0f", j)}% ফ্রেম ধীর) — এই অবস্থায় সেন্সি কম-বেশি অনুভূত হতে পারে।")
+        if (out.isEmpty()) out += Advice(Severity.GOOD, "এই মুহূর্তে কোনো বড় সমস্যা ধরা পড়েনি।")
+        return out
+    }
+}
+package com.sensipro.app
+
+import android.view.ViewGroup
+import android.widget.LinearLayout
+
+object ProbeViews {
+
+    fun render(parent: ViewGroup, ui: Ui, report: ProbeReport) {
+        val card = ui.card("Device Probe", parent)
+
+        ui.row(card, "Probe status", report.status.label)
+        ui.row(card, "Collected readings", report.readings.size.toString())
+
+        report.readings.forEach { reading ->
+            ui.reading(card, reading.label, reading)
+        }
+
+        report.notes.forEach { note ->
+            ui.note(card, note)
+        }
+    }
+}
+package com.sensipro.app
+
+import kotlin.math.roundToInt
+
+object DensityCheck {
+    fun parseFactory(raw: String?): Int? {
+        val v = raw?.trim()?.toIntOrNull() ?: return null
+        return if (v in 100..900) v else null
+    }
+
+    fun evaluate(current: Int, factory: Int?): DensityState = when {
+        factory == null -> DensityState.UNKNOWN
+        current == factory -> DensityState.MATCHES_DEFAULT
+        else -> DensityState.DIFFERS_FROM_DEFAULT
+    }
+}
+
+object MemoryPressure {
+    /** Derived from MemoryInfo.availMem vs. the system's low-memory threshold. Not a kernel PSI reading. */
+    fun level(availMb: Long, thresholdMb: Long, lowMemory: Boolean): PressureLevel? {
+        if (lowMemory) return PressureLevel.CRITICAL
+        if (thresholdMb <= 0) return null
+        return when {
+            availMb < thresholdMb * 2 -> PressureLevel.HIGH
+            availMb * 10 < thresholdMb * 35 -> PressureLevel.ELEVATED
+            else -> PressureLevel.NORMAL
+        }
+    }
+}
+
+data class FrameStats(
+    val frames: Int,
+    val avgFps: Double,
+    val p99FrameMs: Double,
+    val jankPercent: Double,
+    val targetHz: Float
+)
+
+object FrameAnalyzer {
+    /** Jank = frame interval more than 1.5x the median interval (stability, independent of OS rate limiting). */
+    fun analyze(stampsNs: List<Long>, targetHz: Float): FrameStats? {
+        val s = if (stampsNs.size > 6) stampsNs.drop(3) else stampsNs
+        if (s.size < 31) return null
+        val ms = s.zipWithNext { a, b -> (b - a) / 1_000_000.0 }.filter { it > 0.0 }
+        if (ms.size < 20) return null
+        val sorted = ms.sorted()
+        val median = sorted[sorted.size / 2]
+        val p99 = sorted[((sorted.size - 1) * 0.99).roundToInt()]
+        val jank = ms.count { it > median * 1.5 } * 100.0 / ms.size
+        return FrameStats(s.size, 1000.0 / ms.average(), p99, jank, targetHz)
+    }
+}
+
+object TouchRate {
+    /** Approximate: derived from MotionEvent timestamps (1 ms resolution) during finger movement. */
+    fun estimateHz(timesMs: List<Long>): Int? {
+        val d = timesMs.zipWithNext { a, b -> b - a }.filter { it in 1L..50L }
+        if (d.size < 20) return null
+        val med = d.sorted()[d.size / 2]
+        return (1000.0 / med).roundToInt()
+    }
+}
+
+object BenchScoring {
+    // PROVISIONAL thresholds: not calibrated against reference phones yet.
+    private val singleSteps = listOf(1200.0 to 90, 900.0 to 80, 650.0 to 68, 450.0 to 55, 300.0 to 42, 150.0 to 30)
+    private val multiSteps = listOf(6000.0 to 90, 4000.0 to 78, 2500.0 to 65, 1500.0 to 50, 800.0 to 38)
+
+    private fun lookup(steps: List<Pair<Double, Int>>, v: Double, floor: Int): Int =
+        steps.firstOrNull { v >= it.first }?.second ?: floor
+
+    fun score(singleMops: Double, multiMops: Double): Int =
+        ((lookup(singleSteps, singleMops, 18) + lookup(multiSteps, multiMops, 25)) / 2.0).roundToInt()
+}
+package com.sensipro.app
+
+import kotlin.math.ln
+import kotlin.math.roundToInt
+
+enum class Scope(val label: String, val deltaFactor: Double) {
+    GENERAL("General", 1.0),
+    RED_DOT("Red Dot", 1.0),
+    SCOPE_2X("2x Scope", 0.9),
+    SCOPE_4X("4x Scope", 0.8),
+    AWM("Sniper / AWM", 0.6),
+    FREE_LOOK("Free Look", 0.9)
+}
+
+data class SensiSet(val values: Map<Scope, Int>) {
+    operator fun get(scope: Scope): Int = values[scope] ?: 0
+    fun with(scope: Scope, v: Int): SensiSet = SensiSet(values + (scope to v))
+    fun encode(): String = Scope.values().joinToString(",") { get(it).toString() }
+
+    companion object {
+        fun decode(s: String): SensiSet? {
+            val p = s.split(',').map { it.trim().toIntOrNull() ?: return null }
+            if (p.size != Scope.values().size) return null
+            return SensiSet(Scope.values().mapIndexed { i, sc -> sc to p[i] }.toMap())
+        }
+    }
+}
+
+/**
+ * Starting anchors per play style. These are hand-picked starting points, NOT derived from
+ * measurements or a scientific model. They live in one place so they can be tuned from testing.
+ */
+enum class PlayStyle(
+    val label: String,
+    private val g: Int, private val r: Int, private val s2: Int,
+    private val s4: Int, private val awm: Int, private val fl: Int
+) {
+    FLICK("Fast Flick / Headshot", 96, 92, 88, 84, 68, 85),
+    BALANCED("Balanced", 86, 82, 78, 74, 60, 80),
+    PRECISION("Precision / Control", 76, 72, 68, 64, 52, 72),
+    DRAG("Drag Headshot", 90, 94, 88, 82, 62, 80),
+    CUSTOM("Custom User Profile", 86, 82, 78, 74, 60, 80);
+
+    val anchors: SensiSet
+        get() = SensiSet(
+            mapOf(
+                Scope.GENERAL to g, Scope.RED_DOT to r, Scope.SCOPE_2X to s2,
+                Scope.SCOPE_4X to s4, Scope.AWM to awm, Scope.FREE_LOOK to fl
+            )
+        )
+}
+
+data class SensiLimits(val min: Int, val max: Int) {
+    fun clamp(v: Int): Int = v.coerceIn(min, max)
+}
+
+/**
+ * Slider limits are kept per game profile so they can be corrected without touching the engine.
+ * 0..100 is the commonly seen range; it must be re-verified on each Free Fire / MAX version.
+ */
+data class GameProfile(val id: String, val label: String, val packageName: String, val limits: SensiLimits)
+
+object GameProfiles {
+    val FREE_FIRE = GameProfile("ff", "Free Fire", "com.dts.freefireth", SensiLimits(0, 100))
+    val FREE_FIRE_MAX = GameProfile("ffmax", "Free Fire MAX", "com.dts.freefiremax", SensiLimits(0, 100))
+    val all = listOf(FREE_FIRE, FREE_FIRE_MAX)
+    fun byId(id: String?): GameProfile = all.firstOrNull { it.id == id } ?: FREE_FIRE
+}
+
+/** All tunable numbers of the model. Defaults are small, bounded nudges, not "science". */
+data class ModelConfig(
+    val dpiWeight: Double = 20.0,         // points per ln(dpi/420)
+    val sizeWeight: Double = 15.0,        // points per ln(inches/6.5)
+    val highRefreshPoints: Double = -2.0, // assumption: smoother screen allows slightly lower values
+    val jankPenalty: Double = -3.0,       // measured unstable frames
+    val thermalPenalty: Double = -2.0,    // device already warm/throttling
+    val maxTotalShift: Double = 8.0,
+    val feedbackStep: Int = 2,
+    val feedbackMaxOffset: Int = 12
+)
+
+data class SensiInputs(
+    val dpi: Int?,
+    val inches: Double?,
+    val refreshHz: Float?,
+    val jankPercent: Double?,
+    val thermalStatus: Int
+)
+
+data class Adjustment(val label: String, val points: Double)
+
+data class Recommendation(
+    val values: SensiSet,
+    val base: SensiSet,
+    val adjustments: List<Adjustment>,
+    val skipped: List<String>,
+    val confidencePercent: Int,
+    val feedbackOffsets: Map<Scope, Int>
+)
+
+enum class Feel { TOO_HIGH, GOOD, TOO_LOW }
+
+object Calibration {
+    fun update(current: Int, feel: Feel, step: Int, maxAbs: Int): Int = when (feel) {
+        Feel.TOO_HIGH -> (current - step).coerceAtLeast(-maxAbs)
+        Feel.TOO_LOW -> (current + step).coerceAtMost(maxAbs)
+        Feel.GOOD -> current
+    }
+}
+
+object SensiEngine {
+
+    fun recommend(
+        inputs: SensiInputs,
+        style: PlayStyle,
+        limits: SensiLimits,
+        customBase: SensiSet?,
+        feedback: Map<Scope, Int>,
+        cfg: ModelConfig = ModelConfig()
+    ): Recommendation {
+        val useDevice = style != PlayStyle.CUSTOM
+        val base = if (style == PlayStyle.CUSTOM) (customBase ?: PlayStyle.BALANCED.anchors) else style.anchors
+
+        val adj = mutableListOf<Adjustment>()
+        val skipped = mutableListOf<String>()
+        var present = 0
+
+        if (useDevice) {
+            val dpi = inputs.dpi
+            if (dpi != null && dpi in 120..800) {
+                adj += Adjustment("DPI $dpi", cfg.dpiWeight * ln(dpi / 420.0)); present++
+            } else skipped += "DPI"
+
+            val inch = inputs.inches
+            if (inch != null && inch in 3.0..13.0) {
+                adj += Adjustment("স্ক্রিন ${fmt("%.1f", inch)}\"", cfg.sizeWeight * ln(inch / 6.5)); present++
+            } else skipped += "স্ক্রিন সাইজ"
+
+            val hz = inputs.refreshHz
+            if (hz != null && hz > 0f) {
+                adj += Adjustment("রিফ্রেশ ${fmt("%.0f", hz)}Hz", if (hz >= 89f) cfg.highRefreshPoints else 0.0); present++
+            } else skipped += "রিফ্রেশ রেট"
+
+            val jank = inputs.jankPercent
+            if (jank != null) {
+                val p = if (jank >= 20) cfg.jankPenalty * 1.5 else if (jank >= 10) cfg.jankPenalty else 0.0
+                adj += Adjustment("ফ্রেম স্থিরতা (মাপা)", p); present++
+            } else skipped += "ফ্রেম স্থিরতা (টেস্ট চালানো হয়নি)"
+
+            if (inputs.thermalStatus >= 0) {
+                adj += Adjustment("থার্মাল অবস্থা", if (inputs.thermalStatus >= 2) cfg.thermalPenalty else 0.0); present++
+            } else skipped += "থার্মাল"
+        }
+
+        val total = adj.sumOf { it.points }.coerceIn(-cfg.maxTotalShift, cfg.maxTotalShift)
+        val offsets = Scope.values().associateWith { feedback[it] ?: 0 }
+
+        val values = Scope.values().associateWith { sc ->
+            limits.clamp((base[sc] + total * sc.deltaFactor + offsets.getValue(sc)).roundToInt())
+        }
+        val confidence = if (useDevice) 40 + 10 * present else 60
+        return Recommendation(SensiSet(values), base, adj, skipped, confidence, offsets)
+    }
+}
+package com.sensipro.app
+
+data class BenchResult(
+    val singleMops: Double,
+    val multiMops: Double,
+    val threads: Int,
+    val durationMs: Long,
+    val score: Int
+)
+
+/**
+ * Short, bounded CPU benchmark (well under 2 s total). Runs only when the user asks for it,
+ * never in the background. Result is raw Miter/s plus a PROVISIONAL score.
+ */
+object CpuBenchmark {
+
+    private const val WARMUP = 1_000_000
+    private const val WORK = 20_000_000
+    private const val MAX_SINGLE_NS = 1_500_000_000L
+
+    @Volatile private var sink: Long = 0
+
+    private fun kernel(n: Int): Long {
+        var x = 0x9E3779B97F4A7C15uL.toLong()
+        var acc = 0.0
+        for (i in 0 until n) {
+            x = x * 6364136223846793005L + 1442695040888963407L
+            acc += ((x ushr 33).toInt() and 0xFFFF) * 1.0001
+        }
+        return x xor acc.toLong()
+    }
+
+    /** Returns null if the device is too slow to finish within the safety limit. */
+    fun run(cores: Int): BenchResult? {
+        val t0 = System.nanoTime()
+        sink = kernel(WARMUP)
+
+        var bestNs = Long.MAX_VALUE
+        repeat(2) {
+            val s = System.nanoTime()
+            sink = kernel(WORK)
+            val e = System.nanoTime() - s
+            if (e < bestNs) bestNs = e
+            if (e > MAX_SINGLE_NS) return null
+        }
+        val single = WORK / (bestNs / 1000.0)
+
+        val threads = cores.coerceIn(1, 8)
+        val results = LongArray(threads)
+        val workers = (0 until threads).map { idx ->
+            Thread { results[idx] = kernel(WORK) }
+        }
+        val ms = System.nanoTime()
+        workers.forEach { it.start() }
+        workers.forEach { it.join(MAX_SINGLE_NS / 1_000_000L * 3) }
+        val multiNs = System.nanoTime() - ms
+        sink = results.sum()
+        val multi = (WORK.toDouble() * threads) / (multiNs / 1000.0)
+
+        val total = (System.nanoTime() - t0) / 1_000_000L
+        return BenchResult(single, multi, threads, total, BenchScoring.score(single, multi))
+    }
+}
+package com.sensipro.app
+
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Display state + the recommendation that was current at that moment. */
+data class DpiSnapshot(
+    val dpi: Int,
+    val widthPx: Int,
+    val heightPx: Int,
+    val refreshHz: Float,
+    val values: SensiSet?,
+    val savedAtMs: Long
+) {
+    fun encode(): String =
+        listOf(dpi, widthPx, heightPx, refreshHz, values?.encode() ?: "", savedAtMs).joinToString("|")
+
+    companion object {
+        fun decode(s: String?): DpiSnapshot? {
+            val p = s?.split('|') ?: return null
+            if (p.size != 6) return null
+            val dpi = p[0].toIntOrNull() ?: return null
+            val w = p[1].toIntOrNull() ?: return null
+            val h = p[2].toIntOrNull() ?: return null
+            val hz = p[3].toFloatOrNull() ?: return null
+            val t = p[5].toLongOrNull() ?: return null
+            if (dpi !in 50..1200 || w <= 0 || h <= 0) return null
+            val vals = if (p[4].isEmpty()) null else (SensiSet.decode(p[4]) ?: return null)
+            return DpiSnapshot(dpi, w, h, hz, vals, t)
+        }
+    }
+}
+
+data class DpiComparison(
+    val dpiChanged: Boolean,
+    val dpiDelta: Int,
+    val dpiPercent: Int,
+    val resolutionChanged: Boolean,
+    val refreshChanged: Boolean,
+    /** Per-scope change (now - before). Null when either side has no saved recommendation. */
+    val valueDeltas: Map<Scope, Int>?,
+    val anythingChanged: Boolean
+)
+
+object DpiCompare {
+    fun compare(before: DpiSnapshot, now: DpiSnapshot): DpiComparison {
+        val delta = now.dpi - before.dpi
+        val pct = if (before.dpi > 0) (delta * 100.0 / before.dpi).roundToInt() else 0
+        val res = before.widthPx != now.widthPx || before.heightPx != now.heightPx
+        val hz = abs(before.refreshHz - now.refreshHz) >= 1f
+        val b = before.values
+        val n = now.values
+        val deltas = if (b != null && n != null) Scope.values().associateWith { n[it] - b[it] } else null
+        val valuesChanged = deltas?.values?.any { it != 0 } ?: false
+        return DpiComparison(delta != 0, delta, pct, res, hz, deltas, delta != 0 || res || hz || valuesChanged)
+    }
+}
+package com.sensipro.app
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.opengl.GLES20
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
+import android.os.PowerManager
+import android.os.StatFs
+import android.util.DisplayMetrics
+import android.view.Display
+import android.view.InputDevice
+import android.view.MotionEvent
+import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Read-only scanner, no permissions. Two layers:
+ *  - scanHardware(): static facts (SoC, GPU, touch). Cached; only re-run on force.
+ *  - scanLive(): values that change (RAM, display, battery, thermal ...). Cheap.
+ * Both do file/process/EGL work, so call them off the main thread.
+ */
+object DeviceScanner {
+
+    private const val MB = 1024L * 1024L
+    private const val GB = 1024.0 * 1024.0 * 1024.0
+
+    @Volatile private var cachedHardware: HardwareInfo? = null
+    @Volatile private var cachedFactoryDensity: Reading<Int>? = null
+
+    // ------------------------------------------------------------------ hardware
+
+    fun scanHardware(context: Context, force: Boolean = false): HardwareInfo {
+        val cached = cachedHardware
+        if (cached != null && !force) return cached
+        val app = context.applicationContext
+        val hw = HardwareInfo(
+            manufacturer = (Build.MANUFACTURER ?: "").replaceFirstChar { it.uppercase() },
+            model = Build.MODEL ?: "",
+            androidVersion = Build.VERSION.RELEASE ?: "",
+            sdkInt = Build.VERSION.SDK_INT,
+            securityPatch = if (Build.VERSION.SDK_INT >= 23 && !Build.VERSION.SECURITY_PATCH.isNullOrBlank())
+                Reading.available(Build.VERSION.SECURITY_PATCH) else Reading.missing(),
+            cpu = scanCpu(),
+            gpu = try { scanGpu(app) } catch (e: Exception) { emptyGpu("স্ক্যান ব্যর্থ: ${e.javaClass.simpleName}") },
+            touch = try { scanTouch(app) } catch (e: Exception) { emptyTouch() }
+        )
+        cachedHardware = hw
+        return hw
+    }
+
+    private fun readText(path: String): String? = try {
+        File(path).readText()
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun readInt(path: String): Int? = readText(path)?.trim()?.toIntOrNull()
+
+    private fun cleanBuild(s: String?): String? {
+        val t = s?.trim()
+        return if (t.isNullOrEmpty() || t.equals("unknown", true)) null else t
+    }
+
+    private fun scanCpu(): CpuHardware {
+        val socMfr = if (Build.VERSION.SDK_INT >= 31) cleanBuild(Build.SOC_MANUFACTURER) else null
+        val socModel = if (Build.VERSION.SDK_INT >= 31) cleanBuild(Build.SOC_MODEL) else null
+        val parsed = readText("/proc/cpuinfo")?.let { CpuInfoParser.parse(it) }
+        val hardwareName = parsed?.hardware ?: cleanBuild(Build.HARDWARE)
+        val chipset = ChipsetClassifier.classify(socMfr, socModel, hardwareName)
+
+        val possible = CpuInfoParser.parseCpuRange(readText("/sys/devices/system/cpu/possible"))
+        val avail = Runtime.getRuntime().availableProcessors()
+        val total: Reading<Int> = if (possible != null) Reading.available(possible)
+        else Reading.estimated(avail, "সিস্টেম ফাইল পড়া যায়নি; availableProcessors() থেকে")
+
+        val clusters: Reading<List<CpuCluster>> =
+            if (parsed != null && parsed.coreParts.isNotEmpty())
+                Reading.available(CpuInfoParser.clusters(parsed.coreParts))
+            else Reading.restricted("/proc/cpuinfo থেকে কোর টাইপ পড়া যায়নি")
+
+        val n = possible ?: avail
+        val mins = (0 until n).mapNotNull { readInt("/sys/devices/system/cpu/cpu$it/cpufreq/cpuinfo_min_freq") }
+        val maxs = (0 until n).mapNotNull { readInt("/sys/devices/system/cpu/cpu$it/cpufreq/cpuinfo_max_freq") }
+        val note = "Android ১০+ এ অনেক ফোনে এই ফাইল অ্যাপকে পড়তে দেওয়া হয় না"
+
+        return CpuHardware(
+            socManufacturer = socMfr?.let { Reading.available(it) }
+                ?: Reading.unsupported<String>("Android 12 (API 31) এর আগে Build.SOC_MANUFACTURER নেই"),
+            socModel = socModel?.let { Reading.available(it) }
+                ?: Reading.unsupported<String>("Android 12 (API 31) এর আগে Build.SOC_MODEL নেই"),
+            chipset = chipset,
+            hardwareName = hardwareName?.let { Reading.available(it) } ?: Reading.missing(),
+            primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown",
+            supportedAbis = Build.SUPPORTED_ABIS.toList(),
+            is64Bit = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty(),
+            availableCores = avail,
+            totalCores = total,
+            clusters = clusters,
+            minFreqMhz = if (mins.isNotEmpty()) Reading.available(mins.minOrNull()!! / 1000) else Reading.restricted(note),
+            maxFreqMhz = if (maxs.isNotEmpty()) Reading.available(maxs.maxOrNull()!! / 1000) else Reading.restricted(note)
+        )
+    }
+
+    private data class GlStrings(
+        val vendor: String?, val renderer: String?, val version: String?,
+        val extensions: String?, val maxTexture: Int?
+    )
+
+    /** Creates a 1x1 off-screen EGL context just to read GL strings. Nothing is drawn. */
+    private fun queryGl(): GlStrings? {
+        var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+        var context: EGLContext = EGL14.EGL_NO_CONTEXT
+        var surface: EGLSurface = EGL14.EGL_NO_SURFACE
+        try {
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            if (display == EGL14.EGL_NO_DISPLAY) return null
+            val ver = IntArray(2)
+            if (!EGL14.eglInitialize(display, ver, 0, ver, 1)) return null
+            val cfgAttr = intArrayOf(
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_NONE
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val num = IntArray(1)
+            if (!EGL14.eglChooseConfig(display, cfgAttr, 0, configs, 0, 1, num, 0) || num[0] == 0) return null
+            val config = configs[0] ?: return null
+            context = EGL14.eglCreateContext(
+                display, config, EGL14.EGL_NO_CONTEXT,
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0
+            )
+            surface = EGL14.eglCreatePbufferSurface(
+                display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0
+            )
+            if (context == EGL14.EGL_NO_CONTEXT || surface == EGL14.EGL_NO_SURFACE) return null
+            if (!EGL14.eglMakeCurrent(display, surface, surface, context)) return null
+            val tex = IntArray(1)
+            GLES20.glGetIntegerv(GLES20.GL_MAX_TEXTURE_SIZE, tex, 0)
+            return GlStrings(
+                GLES20.glGetString(GLES20.GL_VENDOR),
+                GLES20.glGetString(GLES20.GL_RENDERER),
+                GLES20.glGetString(GLES20.GL_VERSION),
+                GLES20.glGetString(GLES20.GL_EXTENSIONS),
+                if (tex[0] > 0) tex[0] else null
+            )
+        } catch (e: Exception) {
+            return null
+        } finally {
+            try {
+                if (display != EGL14.EGL_NO_DISPLAY) {
+                    EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                    if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
+                    if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+                }
+            } catch (ignored: Exception) {
+            }
+            }
+    }
+
+    private fun scanGpu(ctx: Context): GpuHardware {
+        val gl = queryGl()
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val req = am.deviceConfigurationInfo.reqGlEsVersion
+        val declared: Reading<String> = if (req > 0) Reading.available("${req ushr 16}.${req and 0xFFFF}")
+        else Reading.missing()
+
+        val pm = ctx.packageManager
+        val vulkan: Reading<String> = when {
+            pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x403000) -> Reading.available("1.3+")
+            pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x402000) -> Reading.available("1.2")
+            pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x401000) -> Reading.available("1.1")
+            pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, 0x400003) -> Reading.available("1.0")
+            else -> Reading.unsupported("Vulkan hardware feature ঘোষণা করা নেই")
+        }
+
+        val caps = mutableListOf<String>()
+        declared.value?.let { caps += "OpenGL ES $it" }
+        vulkan.value?.let { caps += "Vulkan $it" }
+        val ext = gl?.extensions.orEmpty()
+        if (ext.contains("astc", true)) caps += "ASTC টেক্সচার কম্প্রেশন"
+        if (ext.contains("s3tc", true) || ext.contains("dxt", true)) caps += "S3TC/DXT টেক্সচার"
+        if (ext.contains("framebuffer_fetch", true)) caps += "Framebuffer fetch"
+
+        if (gl == null) {
+            return GpuHardware(
+                vendor = Reading.missing("EGL context তৈরি করা যায়নি"),
+                renderer = Reading.missing("EGL context তৈরি করা যায়নি"),
+                glVersion = Reading.missing(), glEsDeclared = declared, vulkan = vulkan,
+                maxTextureSize = Reading.missing(), extensionCount = Reading.missing(),
+                capabilities = caps, estimate = null
+            )
+        }
+        val renderer = gl.renderer?.takeIf { it.isNotBlank() }
+        return GpuHardware(
+            vendor = gl.vendor?.takeIf { it.isNotBlank() }?.let { Reading.available(it) } ?: Reading.missing(),
+            renderer = renderer?.let { Reading.available(it) } ?: Reading.missing(),
+            glVersion = gl.version?.takeIf { it.isNotBlank() }?.let { Reading.available(it) } ?: Reading.missing(),
+            glEsDeclared = declared,
+            vulkan = vulkan,
+            maxTextureSize = gl.maxTexture?.let { Reading.available(it) } ?: Reading.missing(),
+            extensionCount = if (ext.isNotBlank()) Reading.available(ext.trim().split(' ').size) else Reading.missing(),
+            capabilities = caps,
+            estimate = GpuClassifier.estimate(renderer)
+        )
+    }
+
+    private fun emptyGpu(note: String) = GpuHardware(
+        Reading.missing(note), Reading.missing(note), Reading.missing(), Reading.missing(),
+        Reading.missing(), Reading.missing(), Reading.missing(), emptyList(), null
+    )
+
+    private fun scanTouch(ctx: Context): TouchHardware {
+        val pm = ctx.packageManager
+        val has = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        val level: Reading<String> = when {
+            pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN_MULTITOUCH_JAZZHAND) ->
+                Reading.available("Multitouch (৫+ আঙুল আলাদা ট্র্যাক)")
+            pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN_MULTITOUCH_DISTINCT) ->
+                Reading.available("Multitouch (২+ আঙুল আলাদা ট্র্যাক)")
+            pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN_MULTITOUCH) ->
+                Reading.available("Basic multitouch")
+            has -> Reading.available("Single touch")
+            else -> Reading.unsupported("টাচস্ক্রিন ফিচার ঘোষণা করা নেই")
+        }
+        val devices = mutableListOf<TouchDevice>()
+        for (id in InputDevice.getDeviceIds()) {
+            val d = InputDevice.getDevice(id) ?: continue
+            if (!d.supportsSource(InputDevice.SOURCE_TOUCHSCREEN)) continue
+            val src = InputDevice.SOURCE_TOUCHSCREEN
+            devices += TouchDevice(
+                name = d.name ?: "touch",
+                xMax = d.getMotionRange(MotionEvent.AXIS_X, src)?.max,
+                yMax = d.getMotionRange(MotionEvent.AXIS_Y, src)?.max,
+                hasPressure = d.getMotionRange(MotionEvent.AXIS_PRESSURE, src) != null,
+                hasSize = d.getMotionRange(MotionEvent.AXIS_SIZE, src) != null
+            )
+        }
+        return TouchHardware(
+            has, level, devices,
+            Reading.missing("Android কোনো সরাসরি API দেয় না। নিচের টাচ টেস্ট প্যাডে আনুমানিক মাপা যায়।")
+        )
+    }
+
+    private fun emptyTouch() = TouchHardware(false, Reading.missing(), emptyList(), Reading.missing())
+
+    // ------------------------------------------------------------------ live
+
+    fun scanLive(context: Context): LiveInfo {
+        val app = context.applicationContext
+        val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val cores = CpuInfoParser.parseCpuRange(readText("/sys/devices/system/cpu/possible"))
+            ?: Runtime.getRuntime().availableProcessors()
+        val cur = (0 until cores).mapNotNull { readInt("/sys/devices/system/cpu/cpu$it/cpufreq/scaling_cur_freq") }
+        return LiveInfo(
+            ram = scanRam(app),
+            display = scanDisplay(app),
+            battery = scanBattery(app),
+            thermal = scanThermal(pm),
+            power = scanPower(pm),
+            freeStorageGb = try {
+                Reading.available(StatFs(Environment.getDataDirectory().path).availableBytes / GB)
+            } catch (e: Exception) {
+                Reading.missing()
+            },
+            cpuCurFreqMhz = if (cur.isNotEmpty()) Reading.measured(cur.maxOrNull()!! / 1000, "সবচেয়ে দ্রুত কোরের বর্তমান ফ্রিকোয়েন্সি")
+            else Reading.restricted("Android ১০+ এ অনেক ফোনে এই ফাইল পড়া যায় না"),
+            cpuLoadPercent = sampleCpuLoad(),
+            games = scanGames(app.packageManager)
+        )
+    }
+
+    private fun sampleCpuLoad(): Reading<Int> {
+        val a = readText("/proc/stat")?.let { CpuInfoParser.parseStat(it) }
+            ?: return Reading.restricted("Android ৮+ এ /proc/stat সাধারণ অ্যাপকে পড়তে দেওয়া হয় না")
+        try {
+            Thread.sleep(250)
+        } catch (e: InterruptedException) {
+            return Reading.missing()
+        }
+        val b = readText("/proc/stat")?.let { CpuInfoParser.parseStat(it) } ?: return Reading.missing()
+        val p = CpuInfoParser.loadPercent(a, b)
+        return if (p != null) Reading.measured(p, "২৫০ ms নমুনা") else Reading.missing()
+    }
+
+    private fun scanRam(ctx: Context): RamInfo {
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val total = mi.totalMem / MB
+        val avail = mi.availMem / MB
+        // "Used" = total - available. availMem already counts reclaimable cache, so this is the
+        // memory that apps cannot easily get back, not raw kernel "used".
+        val used = (total - avail).coerceAtLeast(0)
+        val pct = if (total > 0) (used * 100 / total).toInt() else 0
+        val th = mi.threshold / MB
+        val level = MemoryPressure.level(avail, th, mi.lowMemory)
+        return RamInfo(
+            total, avail, used, pct, mi.lowMemory, th, am.isLowRamDevice,
+            if (level != null) Reading.estimated(level, "ফাঁকা RAM বনাম সিস্টেমের লো-মেমরি থ্রেশহোল্ড থেকে হিসাব") else Reading.missing()
+        )
+    }
+
+    private fun getProp(key: String): String? = try {
+        val proc = ProcessBuilder("getprop", key).redirectErrorStream(true).start()
+        val out = proc.inputStream.bufferedReader().use { it.readText() }.trim()
+        proc.waitFor()
+        if (out.isEmpty()) null else out
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun factoryDensity(): Reading<Int> {
+        cachedFactoryDensity?.let { return it }
+        val v = DensityCheck.parseFactory(getProp("ro.sf.lcd_density"))
+            ?: DensityCheck.parseFactory(getProp("ro.product.lcd_density"))
+        val r: Reading<Int> = if (v != null) Reading.available(v) else Reading.missing("সিস্টেম ডিফল্ট ডেনসিটি পড়া যায়নি")
+        cachedFactoryDensity = r
+        return r
+    }
+
+    @Suppress("DEPRECATION")
+    private fun scanDisplay(ctx: Context): DisplayInfo {
+        val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val display = dm.getDisplay(Display.DEFAULT_DISPLAY)
+        val metrics = DisplayMetrics()
+        display.getRealMetrics(metrics)
+        val logical = ctx.resources.configuration.densityDpi.let { if (it > 0) it else metrics.densityDpi }
+
+        val plausible = metrics.xdpi > 50f && metrics.ydpi > 50f
+        val inches: Reading<Double> = if (plausible) {
+            val w = metrics.widthPixels / metrics.xdpi.toDouble()
+            val h = metrics.heightPixels / metrics.ydpi.toDouble()
+            Reading.estimated(sqrt(w * w + h * h), "xdpi/ydpi থেকে হিসাব; ফোনের ঘোষিত মান ভুল হলে এটাও ভুল হবে")
+        } else Reading.missing("xdpi/ydpi বিশ্বাসযোগ্য নয়")
+
+        val factory = factoryDensity()
+        val state = DensityCheck.evaluate(logical, factory.value)
+        val override: Reading<String> = when (state) {
+            DensityState.UNKNOWN -> Reading.missing("তুলনা করার মতো সিস্টেম ডিফল্ট পাওয়া যায়নি")
+            DensityState.MATCHES_DEFAULT -> Reading.available("ওভাররাইড পাওয়া যায়নি", "বর্তমান $logical = সিস্টেম ডিফল্ট ${factory.value}")
+            DensityState.DIFFERS_FROM_DEFAULT -> Reading.estimated(
+                "সম্ভাব্য ওভাররাইড",
+                "বর্তমান $logical, সিস্টেম ডিফল্ট ${factory.value}। এটা OEM-এর ডিফল্ট স্কেল বা Display size সেটিংও হতে পারে — নিশ্চিত নয়।"
+            )
+        }
+
+        var modeStr: String? = null
+        var scaleInfo: Reading<String> = Reading.missing()
+        val modes = mutableListOf<String>()
+        try {
+            val m = display.mode
+            modeStr = "${m.physicalWidth}x${m.physicalHeight} @ ${fmt("%.0f", m.refreshRate)}Hz"
+            for (s in display.supportedModes) modes += "${s.physicalWidth}x${s.physicalHeight} @ ${fmt("%.0f", s.refreshRate)}Hz"
+            val nativeMax = max(m.physicalWidth, m.physicalHeight)
+            val nativeMin = min(m.physicalWidth, m.physicalHeight)
+            val curMax = max(metrics.widthPixels, metrics.heightPixels)
+            val curMin = min(metrics.widthPixels, metrics.heightPixels)
+            scaleInfo = if (nativeMax.toLong() * nativeMin > curMax.toLong() * curMin)
+                Reading.available("স্কেল করা: ${nativeMax}x$nativeMin → ${curMax}x$curMin")
+            else Reading.available("নেটিভ রেজোলিউশন")
+        } catch (e: Exception) {
+            scaleInfo = Reading.missing()
+        }
+
+        return DisplayInfo(
+            densityDpi = logical,
+            factoryDensity = factory,
+            densityOverride = override,
+            densityState = state,
+            xdpi = metrics.xdpi, ydpi = metrics.ydpi,
+            widthPx = metrics.widthPixels, heightPx = metrics.heightPixels,
+            inches = inches,
+            refreshHz = display.refreshRate,
+            currentMode = modeStr,
+            supportedModes = modes.distinct(),
+            resolutionScale = scaleInfo,
+            fontScale = ctx.resources.configuration.fontScale,
+            smallestWidthDp = ctx.resources.configuration.smallestScreenWidthDp
+        )
+    }
+
+    private fun scanBattery(ctx: Context): BatteryInfo {
+        val b: Intent? = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        if (b == null) return BatteryInfo(Reading.missing(), Reading.missing(), "Unknown", null, Reading.missing())
+        val level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val pct: Reading<Int> = if (level >= 0 && scale > 0) Reading.available(level * 100 / scale) else Reading.missing()
+        val tempRaw = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        val temp: Reading<Float> = if (tempRaw != Int.MIN_VALUE && tempRaw != 0) Reading.available(tempRaw / 10f) else Reading.missing()
+        val status = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = if (status == -1) null else
+            status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        val cycles: Reading<Int> = if (Build.VERSION.SDK_INT >= 34) {
+            val c = b.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)
+            if (c > 0) Reading.available(c) else Reading.missing("ফোন এই তথ্য দেয়নি")
+        } else Reading.unsupported("Android 14+ দরকার")
+        return BatteryInfo(pct, temp, healthLabel(b.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)), charging, cycles)
+    }
+
+    private fun scanThermal(pm: PowerManager): ThermalInfo {
+        val status = if (Build.VERSION.SDK_INT >= 29) {
+            try { pm.currentThermalStatus } catch (e: Exception) { -1 }
+        } else -1
+        val headroom: Reading<Float> = if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val h = pm.getThermalHeadroom(10)
+                if (h.isNaN()) Reading.unsupported("এই ফোন থার্মাল হেডরুম দেয় না") else Reading.measured(h, "১.০ ≈ সিভিয়ার থ্রটলিং সীমা")
+            } catch (e: Exception) {
+                Reading.missing()
+            }
+        } else Reading.unsupported("Android 11+ দরকার")
+        return ThermalInfo(status, thermalLabel(status), headroom)
+    }
+
+    private fun scanPower(pm: PowerManager): PowerInfo = PowerInfo(
+        powerSave = try { Reading.available(pm.isPowerSaveMode) } catch (e: Exception) { Reading.missing() },
+        sustainedPerf = try { Reading.available(pm.isSustainedPerformanceModeSupported) } catch (e: Exception) { Reading.unsupported<Boolean>() }
+    )
+
+    @Suppress("DEPRECATION")
+    private fun scanGames(pm: PackageManager): List<GameInstall> = GameProfiles.all.map { gp ->
+        try {
+            val pi = if (Build.VERSION.SDK_INT >= 33)
+                pm.getPackageInfo(gp.packageName, PackageManager.PackageInfoFlags.of(0L))
+            else pm.getPackageInfo(gp.packageName, 0)
+            GameInstall(gp, true, pi.versionName)
+        } catch (e: PackageManager.NameNotFoundException) {
+            GameInstall(gp, false, null)
+        } catch (e: Exception) {
+            GameInstall(gp, false, null)
+        }
+    }
+
+    private fun healthLabel(code: Int): String = when (code) {
+        BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+        BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheat"
+        BatteryManager.BATTERY_HEALTH_DEAD -> "Dead"
+        BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over voltage"
+        BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
+        BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Failure"
+        else -> "Unknown"
+    }
+
+    private fun thermalLabel(status: Int): String = when (status) {
+        0 -> "Normal"
+        1 -> "Light"
+        2 -> "Moderate"
+        3 -> "Severe (throttling)"
+        4 -> "Critical"
+        5 -> "Emergency"
+        6 -> "Shutdown"
+        else -> "Not available"
+    }
+}
