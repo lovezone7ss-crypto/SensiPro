@@ -18,7 +18,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "SensiPro"
 include(":app")
-- name: Build APK
+  name: Build APK
 
 on:
   push:
