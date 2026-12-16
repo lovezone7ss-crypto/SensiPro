@@ -24,5 +24,4 @@ java-version: '17'
 distribution: 'temurin'
 
 - name: Build APK
-
-run: ./gradlew assembleDebug
+  ​run: ./gradlew assembleDebug
